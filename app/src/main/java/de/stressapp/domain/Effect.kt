@@ -25,11 +25,18 @@ data class Effect(val count: Int, val helped: Int, val meanDrop: Double?) {
     private fun points(drop: Double): String =
         String.format(Locale.GERMANY, "%.1f", drop).let { if (it == "1,0") "1 Punkt" else "${it.removeSuffix(",0")} Punkte" }
 
+    /** Kurzform für Listen. */
+    val short: String get() = when (count) {
+        0 -> "neu für dich"
+        1, 2 -> "$count Mal gemessen"
+        else -> "half $helped von $count Mal"
+    }
+
     companion object {
         const val MIN_RUNS = 3
 
-        fun of(outcomes: List<Outcome>, skillId: String, band: Band): Effect {
-            val drops = outcomes.filter { it.skillId == skillId && it.before in band.range }.map { it.before - it.after }
+        fun of(outcomes: List<Outcome>, skillId: String, band: Band? = null): Effect {
+            val drops = outcomes.filter { it.skillId == skillId && (band == null || it.before in band.range) }.map { it.before - it.after }
             return Effect(drops.size, drops.count { it > 0 }, if (drops.size >= MIN_RUNS) drops.average() else null)
         }
     }

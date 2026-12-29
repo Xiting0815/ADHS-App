@@ -58,4 +58,16 @@ class ReminderPlanTest {
         assertEquals(at("2026-12-30", 14, 10), ReminderPlan.followUp(at("2026-12-30", 14)))
         assertNull(ReminderPlan.followUp(at("2026-12-30", 19, 55)))
     }
+
+    @Test fun `Abendkarte um halb acht, Rueckblick am Sonntag um 18 Uhr`() {
+        val tuesday = ZonedDateTime.of(2026, 12, 29, 14, 0, 0, 0, ZoneId.of("Europe/Berlin"))
+        val plan = ReminderPlan()
+        assertEquals(tuesday.withHour(19).withMinute(30), plan.nextEvening(tuesday))
+        assertEquals(tuesday.plusDays(1).withHour(19).withMinute(30), plan.nextEvening(tuesday.withHour(19).withMinute(30)))
+        assertEquals(tuesday.plusDays(1).withHour(19).withMinute(30), plan.copy(pausedOn = tuesday.toLocalDate()).nextEvening(tuesday))
+        val sunday = ZonedDateTime.of(2027, 1, 3, 18, 0, 0, 0, ZoneId.of("Europe/Berlin"))
+        assertEquals(sunday, plan.nextReview(tuesday))
+        assertEquals(sunday.plusWeeks(1), plan.nextReview(sunday))
+        assertEquals(sunday.plusWeeks(1), plan.copy(pausedOn = sunday.toLocalDate()).nextReview(tuesday))
+    }
 }

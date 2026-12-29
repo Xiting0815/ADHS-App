@@ -20,6 +20,7 @@ class PatternsTest {
         val p = find(PatternKind.TRIGGER, history).single()
         assertEquals("Ablehnung war in 14 Tagen 3 Mal der Auslöser, jedes Mal mit Stress ab 7.", p.text)
         assertEquals("fakten-pruefen", p.skillId)
+        assertEquals("Ablehnung", p.title)
         assertEquals(listOf(at(13), at(5), at(1)), p.evidence)
     }
 
@@ -45,7 +46,7 @@ class PatternsTest {
         val history = History(stress = listOf(stress(1, 8, hour = 16), stress(4, 7, hour = 17), stress(9, 7, hour = 16), stress(2, 8, hour = 10)))
         val p = find(PatternKind.HOUR, history).single()
         assertEquals("Um 16 Uhr war dein Stress in 14 Tagen an 3 Tagen bei 7 oder mehr.", p.text)
-        assertEquals(16, p.hour)
+        assertEquals("Um 16 Uhr", p.title)
     }
 
     @Test fun `kurze Naechte werden mit den uebrigen Tagen verglichen`() {

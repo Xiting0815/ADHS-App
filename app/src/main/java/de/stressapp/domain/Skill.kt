@@ -1,9 +1,10 @@
 package de.stressapp.domain
 
-enum class Module(val label: String, val purpose: String) {
-    ACHTSAMKEIT("Achtsamkeit", "Wahrnehmen, ohne zu bewerten"),
-    STRESSTOLERANZ("Stresstoleranz", "Hohe Anspannung aushalten"),
-    GEFUEHLE("Umgang mit Gefühlen", "Gefühle verstehen und verändern"),
+/** @param dbt Name des Moduls in der DBT */
+enum class Module(val label: String, val dbt: String) {
+    STRESSTOLERANZ("Anspannung senken", "Stresstoleranz"),
+    GEFUEHLE("Gefühle klären", "Umgang mit Gefühlen"),
+    ACHTSAMKEIT("Im Moment ankommen", "Achtsamkeit"),
 }
 
 /** Worüber ein Skill wirkt. Danach wählt die Kette eine andere Art, wenn einer nicht hilft. */

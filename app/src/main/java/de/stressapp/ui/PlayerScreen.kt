@@ -91,24 +91,23 @@ fun PlayerScreen(s: Screen.Player, soundOn: Boolean, vm: AppViewModel) {
     }
     Frame(actions = {
         if (timed) {
-            if (s.chain) MainButton("Geschafft", { vm.finishPlayer(true) }, big = true)
             val pause: @Composable (Modifier) -> Unit = { LineButton(if (paused) "Weiter" else "Pause", { paused = !paused }, it) }
-            val stop: @Composable (Modifier) -> Unit = { LineButton(if (s.chain) "Abbrechen" else "Beenden", { vm.finishPlayer(false) }, it) }
+            val done: @Composable (Modifier) -> Unit = { MainButton("Geschafft", { vm.finishPlayer(true) }, it) }
             if (largeFont) {
+                done(Modifier)
                 pause(Modifier)
-                stop(Modifier)
             } else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 pause(Modifier.weight(1f))
-                stop(Modifier.weight(1f))
+                done(Modifier.weight(1f))
             }
             // Beim Atmen wären 36 Einzelschritte zum Überspringen sinnlos.
             if (skill.kind != Kind.ATEM && p.index < p.steps.lastIndex) LinkButton("Nächster Schritt", vm::nextStep)
         } else {
             MainButton(if (p.index == p.steps.lastIndex) "Fertig" else "Weiter", vm::nextStep, big = true)
-            LinkButton("Beenden", { vm.finishPlayer(false) })
         }
     }) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(vm::close) { Icon(Icons.Close, "Übung beenden", tint = MaterialTheme.colorScheme.onBackground) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(skill.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
                 Body(if (skill.kind == Kind.ATEM) "Noch ${minutesLeft(p)}" else "Schritt ${p.index + 1} von ${p.steps.size}", muted = true)

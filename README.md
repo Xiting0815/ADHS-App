@@ -6,6 +6,13 @@ Android-App, die tagsüber nach dem Stress fragt (0 bis 10) und passende Skills 
 - Stimme und Musik liegen in der App (künstlich erzeugt, Stimme: Supertonic 3).
 - Kotlin, Jetpack Compose, Room mit SQLCipher. Ab Android 13.
 
+## Aufbau
+
+- Unten vier Bereiche: Heute, Tagebuch, Skills, Woche. Seitlich wischen wechselt, Abläufe schließen nach unten. Jede Geste gibt es auch als Knopf (`NavigationTest`).
+- `Screen.kt` listet alle Bildschirme, `AppViewModel` entscheidet, welcher kommt. Die Bildschirme stehen in `DayScreens`, `DiaryScreens`, `SkillScreens`, `WeekScreens` und `OptionScreens`.
+- Muster und Wochenrückblick sind feste Regeln in `domain/` ohne Android, das Sprachmodell liest nur Tagebucheinträge.
+- Erinnerungen: Fragen tagsüber, Abendkarte um 19:30 Uhr, Rückblick sonntags um 18 Uhr, Ruhe von 20 bis 7 Uhr. Auf dem Sperrbildschirm steht nur neutraler Text.
+
 ## Bauen
 
     ./gradlew :app:testDebugUnitTest :app:assembleDebug
@@ -39,7 +46,7 @@ Gemessen am 29.12.2026 mit Gemma 4 E2B am Rechner, das fast dieselben Fehler mac
 | | genau richtig | übersehen | zu viel |
 |---|---|---|---|
 | Version 1.0 | 55 von 76 | 3 | 22 |
-| jetzt | 64 von 76 | 6 | 12 |
+| ab Version 1.1 | 64 von 76 | 6 | 12 |
 
 Anzeichen von Suizidgedanken: 14 von 16 Sätzen erkannt, 0 Fehlalarme bei 18 harmlosen. Die Erkennung kann also Anzeichen übersehen. Die App darf deshalb nie Entwarnung geben.
 

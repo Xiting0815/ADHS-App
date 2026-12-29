@@ -7,11 +7,12 @@ import android.content.Intent
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings as AndroidSettings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.HorizontalDivider
@@ -21,11 +22,14 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -36,7 +40,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import de.stressapp.BuildConfig
-import de.stressapp.domain.SkillCatalog
 import de.stressapp.llm.LanguageTestViewModel
 import de.stressapp.llm.HINT_SAMPLES
 import de.stressapp.llm.NEW_SAMPLES
@@ -54,7 +57,7 @@ import de.stressapp.reminder.Notifications
 @Composable
 private fun <T> onResume(read: (Context) -> T): T {
     val context = LocalContext.current
-    var value by androidx.compose.runtime.remember { mutableStateOf(read(context)) }
+    var value by remember { mutableStateOf(read(context)) }
     LifecycleResumeEffect(Unit) {
         value = read(context)
         onPauseOrDispose {}
@@ -101,78 +104,115 @@ private fun Permissions() {
 
 /** Zeigt sich nur, wenn Erinnerungen fehlen oder nicht kommen können. */
 @Composable
-fun ReminderWarning(state: UiState) {
+fun ReminderWarning(state: UiState, vm: AppViewModel) {
     val allowed = onResume(Notifications::allowed)
-    val context = LocalContext.current
     if (!allowed) InfoCard(outlined = true) {
         SubHeading("Erinnerungen sind aus")
         Body("Die App darf dir keine Benachrichtigungen schicken.")
-        LineButton("In den Einstellungen erlauben", { openNotificationSettings(context) })
-    } else MissedReminders(state)
-}
-
-@Composable
-private fun MissedReminders(state: UiState) {
-    if (state.missedReminders > 0) InfoCard(outlined = true) {
+        LineButton("Erlauben", { vm.open(Screen.Punctual) })
+    } else if (state.missedReminders > 0) InfoCard(outlined = true) {
         SubHeading(if (state.missedReminders == 1) "Eine Frage kam nicht pünktlich" else "${state.missedReminders} Fragen kamen nicht pünktlich")
-        Body("War das Handy an, hat es die App wahrscheinlich schlafen gelegt. Unter Einstellungen steht, wie du das änderst.")
+        Body("War das Handy an, hat es die App wahrscheinlich schlafen gelegt.")
+        LineButton("Das lässt sich ändern", { vm.open(Screen.Punctual) })
     }
 }
 
 @Composable
-fun WelcomeScreen(state: UiState, onDone: (String) -> Unit) {
+fun PunctualScreen(state: UiState, vm: AppViewModel) = DetailFrame("Einstellungen", vm::back) {
+    Heading("Kommen die Fragen pünktlich?")
+    Body(
+        when (state.missedReminders) { 0 -> "Seit gestern kam keine Frage zu spät."; 1 -> "Seit gestern kam eine Frage nicht pünktlich."; else -> "Seit gestern kamen ${state.missedReminders} Fragen nicht pünktlich." } +
+            " Zwei Freigaben sorgen dafür, dass dein Handy die App nicht schlafen legt.",
+        large = true,
+    )
+    Permissions()
+}
+
+private class Intro(val title: String, val points: List<Triple<ImageVector, String, String>>)
+
+private val INTRO = listOf(
+    Intro("So hilft dir die App", listOf(
+        Triple(Icons.Bell, "Sie fragt", "Alle zwei Stunden: Wie hoch ist dein Stress? Du tippst eine Zahl an."),
+        Triple(Icons.Skills, "Sie hilft", "Ist der Stress erhöht, führt dich eine ruhige Stimme durch eine Übung."),
+        Triple(Icons.Check, "Sie merkt sich, was wirkt", "Danach fragt sie noch einmal. So kommt beim nächsten Mal zuerst, was dir geholfen hat."),
+    )),
+    Intro("Vier Knöpfe, immer unten", listOf(
+        Triple(Icons.Home, "Heute", "Stress eintragen und sehen, was ansteht"),
+        Triple(Icons.Diary, "Tagebuch", "Aufschreiben, was passiert ist"),
+        Triple(Icons.Skills, "Skills", "Übungen mit Stimme und Musik"),
+        Triple(Icons.Week, "Woche", "Sehen, wie es lief und was geholfen hat"),
+    )),
+)
+
+/** Drei kurze Seiten. Beim ersten Start und später über die Einstellungen. */
+@Composable
+fun IntroScreen(onDone: () -> Unit) {
     var page by rememberSaveable { mutableIntStateOf(0) }
-    var person by rememberSaveable { mutableStateOf("") }
-    Frame(actions = {
-        MainButton(if (page < 2) "Weiter" else "Los geht's", { if (page < 2) page++ else onDone(person) })
-        if (page > 0) LinkButton("Zurück", { page-- })
-    }) {
-        when (page) {
-            0 -> {
-                Heading("Willkommen", "Schritt 1 von 3", large = true)
-                Body("Die App fragt dich tagsüber alle zwei Stunden, wie hoch dein Stress ist.", large = true)
-                Body("Bei 4 bis 6 schlägt sie dir zwei ruhige Übungen vor. Ab 7 führt sie dich direkt durch deine Skillskette.", large = true)
-                Body("Danach fragt sie noch einmal. So lernt sie, was dir hilft.", large = true)
-                InfoCard {
-                    Body("Alle Einträge bleiben verschlüsselt auf diesem Handy. Die App hat keinen Zugang zum Internet.")
-                    Body("Sie ergänzt eine Behandlung und ersetzt sie nicht.")
-                }
+    val context = LocalContext.current
+    val allowed = onResume(Notifications::allowed)
+    val free = onResume(::batteryFree)
+    var asked by rememberSaveable { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(RequestPermission()) { asked = true }
+    BackHandler(page > 0) { page-- }
+    key(page) {
+        FlowFrame("Einführung", onDone, step = page + 1 to 3, onBack = if (page > 0) ({ page-- }) else null, actions = {
+            when {
+                page < 2 -> MainButton("Weiter", { page++ })
+                !allowed -> MainButton("Benachrichtigungen erlauben", { if (asked) openNotificationSettings(context) else launcher.launch(Manifest.permission.POST_NOTIFICATIONS) })
+                !free -> MainButton("Im Hintergrund erlauben", { askBattery(context) })
+                else -> MainButton("Los geht’s", onDone)
             }
-            1 -> {
-                Heading("Erinnerungen", "Schritt 2 von 3", large = true)
-                Body("Gefragt wird zwischen 8 und 18 Uhr. Von 20 bis 7 Uhr meldet sich die App nie. Auf dem Sperrbildschirm steht nur „Kurze Frage an dich“.", large = true)
-                Permissions()
-            }
-            else -> {
-                Heading("Deine Skillskette", "Schritt 3 von 3", large = true)
-                Body("Ab Stress 7 kommen diese Skills nacheinander. Du kannst sie später unter Skills ändern.", large = true)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    state.settings.chain.forEachIndexed { i, id -> NumberedStep(i + 1, SkillCatalog[id].name) }
-                }
-                SubHeading("Wer tut dir gut?")
-                Body("Freiwillig. Der Name erscheint am Ende der Kette, wenn dein Stress noch hoch ist.")
-                OutlinedTextField(person, { person = it }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
+            if (page == 2 && !(allowed && free)) LinkButton("Später", onDone)
+        }) {
+            if (page < 2) {
+                val intro = INTRO[page]
+                Heading(intro.title, large = true)
+                intro.points.forEach { (icon, title, text) -> Point(icon, title, text) }
+                if (page == 0) Point(Icons.Lock, "Alles bleibt auf deinem Handy", "Die App hat keinen Zugang zum Internet. Sie ergänzt eine Behandlung und ersetzt sie nicht.")
+                else InfoCard { Body("Du kannst auch zur Seite wischen, um zu wechseln.") }
+            } else {
+                Heading("Darf die App dich fragen?", large = true)
+                Body("Sie meldet sich zwischen 8 und 18 Uhr und abends um 19:30 Uhr. Von 20 bis 7 Uhr ist Ruhe.", large = true)
+                Body("Auf dem Sperrbildschirm steht nur neutraler Text wie „Kurze Frage an dich“, nie deine Werte.", large = true)
+                Point(if (allowed) Icons.Check else Icons.Bell, "Benachrichtigungen", if (allowed) "Erlaubt" else "Noch nicht erlaubt")
+                Point(if (free) Icons.Check else Icons.Moon, "Im Hintergrund laufen", if (free) "Erlaubt" else "Sonst legt Samsung die App schlafen")
             }
         }
     }
 }
 
 @Composable
-fun OptionsScreen(state: UiState, vm: AppViewModel, insets: WindowInsets) = Frame(insets = insets) {
-    Heading("Einstellungen")
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun Point(icon: ImageVector, title: String, text: String) = Row(Modifier.semantics(mergeDescendants = true) {}, Arrangement.spacedBy(14.dp)) {
+    Badge(icon)
+    Column(Modifier.weight(1f)) {
+        SubHeading(title)
+        Body(text)
+    }
+}
+
+@Composable
+fun OptionsScreen(state: UiState, vm: AppViewModel) = DetailFrame("Einstellungen", vm::back) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SubHeading("Wie oft soll die App fragen?")
-        Body("Immer zwischen 8 und 18 Uhr, nie von 20 bis 7 Uhr.", muted = true)
         val options = mapOf("alle 2 Stunden" to 2, "alle 3 Stunden" to 3, "alle 5 Stunden" to 5)
         Chips(options.keys.toList(), options.filterValues { it == state.settings.intervalHours }.keys, single = true) { vm.setInterval(options.getValue(it)) }
-        Body("Heute um ${state.settings.plan.hours.joinToString(", ")} Uhr.".takeUnless { state.pausedToday } ?: "Heute pausiert.")
+        Body(if (state.pausedToday) "Heute pausiert." else "Um ${state.settings.plan.hours.joinToString(", ")} Uhr, dazu die Abendkarte um 19:30 Uhr und sonntags um 18 Uhr der Rückblick. Von 20 bis 7 Uhr ist Ruhe.", muted = true)
     }
     LineButton(if (state.pausedToday) "Heute wieder fragen" else "Heute nicht mehr fragen", { vm.setPausedToday(!state.pausedToday) })
-    MissedReminders(state)
-    Permissions()
     Column {
-        LinkRow("Test des Sprachmodells", "Prüft, ob dein Handy deutsche Tagebucheinträge versteht") { vm.open(Screen.LanguageTest) }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        LinkRow("Skillskette und Person", "Was ab Stress 7 kommt", Icons.Link) { vm.open(Screen.ChainEdit) }
+        Lines()
+        LinkRow("Kommen die Fragen pünktlich?", "Benachrichtigungen und Akku prüfen", Icons.Bell) { vm.open(Screen.Punctual) }
+        Lines()
+        LinkRow("Einführung noch einmal ansehen", "Drei kurze Seiten", Icons.Home) { vm.open(Screen.Intro) }
+        Lines()
+        LinkRow("Test des Sprachmodells", "Prüft, ob dein Handy deutsche Tagebucheinträge versteht", Icons.Search) { vm.open(Screen.LanguageTest) }
+        Lines()
+    }
+    if (state.settings.muted.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SubHeading("Ausgeblendet")
+        Body("Im Rückblick nennt die App nicht mehr: ${state.settings.muted.joinToString(", ")}.")
+        LineButton("Wieder anzeigen", vm::unmuteAll)
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         SubHeading("Über die App")
@@ -188,8 +228,7 @@ fun LanguageTestScreen(onBack: () -> Unit, vm: LanguageTestViewModel = viewModel
     val context = LocalContext.current
     var text by rememberSaveable { mutableStateOf("") }
     val busy = state is TestState.Running || state is TestState.Downloading
-    Frame(top = 12.dp) {
-        BackBar("Einstellungen", onBack)
+    DetailFrame("Einstellungen", onBack) {
         Heading("Test des Sprachmodells")
         Body("Die App legt dem Sprachmodell auf deinem Handy ${SAMPLES.size + NEW_SAMPLES.size + HINT_SAMPLES.size} erfundene Tagebucheinträge vor und vergleicht die Antworten. Deine eigenen Einträge kommen darin nicht vor.", large = true)
         MainButton(if (state is TestState.Finished) "Noch einmal testen" else "Test starten", vm::start, enabled = !busy)
@@ -207,7 +246,7 @@ fun LanguageTestScreen(onBack: () -> Unit, vm: LanguageTestViewModel = viewModel
                 is TestState.Failed -> {
                     SubHeading("Test nicht möglich")
                     Body(s.message)
-                    Body("Schick ein Bildschirmfoto davon in den Projekt-Chat. Ohne Sprachmodell arbeitet die App später mit einer Wortliste.")
+                    Body("Schick ein Bildschirmfoto davon in den Projekt-Chat. Ohne Sprachmodell arbeitet die App mit einer Wortliste.")
                 }
                 is TestState.Finished -> Result(s) {
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report(s, "${Build.MODEL}, Android ${Build.VERSION.RELEASE}"))

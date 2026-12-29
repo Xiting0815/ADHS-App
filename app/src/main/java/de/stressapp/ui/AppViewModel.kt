@@ -1,28 +1,50 @@
 package de.stressapp.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import de.stressapp.data.AppDao
+import de.stressapp.data.ChainAnalysis
 import de.stressapp.data.CheckIn
+import de.stressapp.data.DiaryEntry
+import de.stressapp.data.DiaryItem
+import de.stressapp.data.EntryTheme
+import de.stressapp.data.EveningCard
+import de.stressapp.data.Reminder
+import de.stressapp.data.Setting
 import de.stressapp.data.Settings
 import de.stressapp.data.SkillRun
+import de.stressapp.data.analysisDue
+import de.stressapp.data.answers
+import de.stressapp.data.diaryItems
+import de.stressapp.data.historyOf
 import de.stressapp.data.outcome
+import de.stressapp.data.triggerList
+import de.stressapp.data.with
 import de.stressapp.domain.Band
 import de.stressapp.domain.DayBar
-import de.stressapp.domain.Module
 import de.stressapp.domain.Outcome
 import de.stressapp.domain.Playback
 import de.stressapp.domain.ReminderPlan
 import de.stressapp.domain.SkillCatalog
+import de.stressapp.domain.WeekReview
 import de.stressapp.domain.dayBars
 import de.stressapp.domain.missedReminders
 import de.stressapp.domain.nextInChain
 import de.stressapp.domain.suggest
+import de.stressapp.domain.weekReview
+import de.stressapp.llm.EntryReader
+import de.stressapp.llm.Reading
 import java.time.Clock
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZonedDateTime
+import java.time.temporal.TemporalAdjusters
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -48,17 +70,43 @@ data class UiState(
     val now: ZonedDateTime,
     val settings: Settings = Settings(),
     val bars: List<DayBar> = emptyList(),
+    /** Einträge seit gestern */
     val recentCheckIns: List<CheckIn> = emptyList(),
+    val checkIns: List<CheckIn> = emptyList(),
     val outcomes: List<Outcome> = emptyList(),
     val practiced: Set<String> = emptySet(),
     val openQuestion: SkillRun? = null,
     val missedReminders: Int = 0,
+    val diary: List<DiaryItem> = emptyList(),
+    val eveningDone: Boolean = false,
+    /** Eintrag, zu dem die App eine Verhaltensanalyse anbietet */
+    val peak: CheckIn? = null,
+    val usedToday: List<String> = emptyList(),
+    val week: WeekReview? = null,
+    val weeksBack: Int = 0,
+    val hasEarlierWeek: Boolean = false,
+    val hasEntries: Boolean = false,
 ) {
     val pausedToday get() = settings.pausedOn == now.toLocalDate()
+
+    /** Die Abfrage, die gerade dran ist, zum Beispiel 14 um 15:20 Uhr. */
+    val slot: Int? get() = settings.plan.hours.lastOrNull { it <= now.hour }?.takeIf { now.hour <= ReminderPlan.LAST_HOUR + 1 }
+    val lastToday: CheckIn? get() = recentCheckIns.lastOrNull { Instant.ofEpochMilli(it.at).atZone(now.zone).toLocalDate() == now.toLocalDate() }
+    val questionDue: Boolean get() = !pausedToday && slot != null && bars.none { it.hour == slot && it.stress != null } &&
+        (lastToday?.let { now.toInstant().toEpochMilli() - it.at > AppViewModel.FRESH_MS } ?: true)
+    val eveningDue: Boolean get() = now.hour >= EVENING_FROM && !eveningDone
+
+    private companion object { const val EVENING_FROM = 19 }
 }
 
+/** Kurze Meldung am unteren Rand. */
+data class Message(val text: String, val undo: Boolean = false)
+
+private data class Stored(val checkIns: List<CheckIn>, val runs: List<SkillRun>, val settings: Settings, val reminders: List<Reminder>)
+private data class Written(val entries: List<DiaryEntry>, val themes: List<EntryTheme>, val evenings: List<EveningCard>, val analyses: List<ChainAnalysis>)
+
 @OptIn(ExperimentalCoroutinesApi::class)
-class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private val clock: Clock) : ViewModel() {
+class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private val clock: Clock, private val reader: EntryReader) : ViewModel() {
     private val now = MutableStateFlow(ZonedDateTime.now(clock))
     private val stack = MutableStateFlow<List<Screen>>(listOf(Screen.Loading))
 
@@ -72,26 +120,64 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
     private val _answers = MutableStateFlow<Map<String, List<String>>>(emptyMap())
     val answers = _answers.asStateFlow()
 
+    private val _message = MutableStateFlow<Message?>(null)
+    val message = _message.asStateFlow()
+
+    /** Was die App im letzten Eintrag gelesen hat. Null, solange sie liest. */
+    private val _reading = MutableStateFlow<Reading?>(null)
+    val reading = _reading.asStateFlow()
+
+    /** Angefangener Text. Er bleibt, bis er gespeichert ist, auch wenn die App beendet wird. */
+    var draft by mutableStateOf(List(DRAFT_PAGES) { "" })
+        private set
+    var evening by mutableStateOf(EveningCard(0))
+        private set
+    var analysis by mutableStateOf(ChainAnalysis(0, 0))
+        private set
+
+    private val weeksBack = MutableStateFlow(0)
+    private var undo: (suspend () -> Unit)? = null
+    private var draftSave: Job? = null
+
     val state: StateFlow<UiState> = now.flatMapLatest { t ->
-        val since = t.minusDays(1).toLocalDate().atStartOfDay(t.zone).toInstant().toEpochMilli()
-        combine(dao.checkInsSince(since), dao.runs(), dao.settings(), dao.remindersSince(t.minusDays(1).toInstant().toEpochMilli())) { checkIns, runs, rows, reminders ->
-            val settings = Settings.from(rows)
-            val nowMs = t.toInstant().toEpochMilli()
-            val done = runs.filter { it.completed }
-            UiState(
-                now = t,
-                settings = settings,
-                bars = dayBars(settings.plan.hours, checkIns.map { local(it.at) to it.stress }.filter { it.first.toLocalDate() == t.toLocalDate() }.map { it.first.toLocalTime() to it.second }),
-                recentCheckIns = checkIns,
-                outcomes = done.mapNotNull { r -> r.outcome() },
-                practiced = done.map { it.skillId }.toSet(),
-                openQuestion = runs.lastOrNull { it.askAt != null && nowMs - (it.finishedAt ?: 0) <= QUESTION_OPEN_MS },
-                missedReminders = missedReminders(reminders.map { it.plannedAt to it.firedAt }, nowMs),
-            )
-        }
+        combine(
+            combine(dao.checkInsSince(0), dao.runs(), dao.settings(), dao.remindersSince(t.minusDays(1).toInstant().toEpochMilli())) { c, r, s, m -> Stored(c, r, Settings.from(s), m) },
+            combine(dao.diarySince(0), dao.themes(), dao.evenings(), dao.analyses(), ::Written),
+            weeksBack,
+        ) { stored, written, back -> uiState(t, stored, written, back) }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, UiState(now.value))
 
-    private data class ChainSession(val checkInId: Long?, val chain: List<String>, val done: List<String>, val stress: Int, val helped: Boolean = true)
+    private fun uiState(t: ZonedDateTime, stored: Stored, written: Written, back: Int): UiState {
+        val (checkIns, runs, settings, reminders) = stored
+        val nowMs = t.toInstant().toEpochMilli()
+        val today = t.toLocalDate()
+        val yesterday = today.minusDays(1).atStartOfDay(t.zone).toInstant().toEpochMilli()
+        val done = runs.filter { it.completed }
+        // Ein ruhiger Wert nach einem Skill beendet die Spitze genauso wie ein neuer Eintrag.
+        val calmAfter = runs.mapNotNull { r -> r.after?.takeIf { it < Band.HIGH.range.first }?.let { CheckIn(at = r.finishedAt ?: r.startedAt, stress = it) } }
+        val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusWeeks(back.toLong())
+        return UiState(
+            now = t,
+            settings = settings,
+            bars = dayBars(settings.plan.hours, checkIns.map { local(it.at) to it.stress }.filter { it.first.toLocalDate() == today }.map { it.first.toLocalTime() to it.second }),
+            recentCheckIns = checkIns.filter { it.at >= yesterday },
+            checkIns = checkIns,
+            outcomes = done.mapNotNull { r -> r.outcome() },
+            practiced = done.map { it.skillId }.toSet(),
+            openQuestion = runs.lastOrNull { it.askAt != null && nowMs - (it.finishedAt ?: 0) <= QUESTION_OPEN_MS },
+            missedReminders = missedReminders(reminders.map { it.plannedAt to it.firedAt }, nowMs),
+            diary = diaryItems(written.entries, written.themes, written.analyses, written.evenings, checkIns, t.zone),
+            eveningDone = written.evenings.any { it.day == today.toEpochDay() },
+            peak = analysisDue(checkIns + calmAfter, written.analyses, nowMs),
+            usedToday = done.filter { local(it.startedAt).toLocalDate() == today }.map { SkillCatalog[it.skillId].name }.distinct(),
+            week = weekReview(historyOf(checkIns, runs, written.entries, written.themes, written.evenings, t.zone), if (back == 0) today else monday.plusDays(6), settings.muted),
+            weeksBack = back,
+            hasEarlierWeek = checkIns.firstOrNull()?.let { local(it.at).toLocalDate() < monday } == true,
+            hasEntries = checkIns.isNotEmpty(),
+        )
+    }
+
+    private data class ChainSession(val checkInId: Long?, val chain: List<String>, val done: List<String>, val stress: Int, val helped: Boolean = true, val manual: Boolean = false)
     private data class Start(val skillId: String, val checkInId: Long?, val before: Int?, val chain: Boolean)
 
     private var session: ChainSession? = null
@@ -102,7 +188,8 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
     init {
         viewModelScope.launch {
             val settings = settings()
-            stack.update { if (it.last() == Screen.Loading) listOf(if (settings.welcomed) Screen.Home else Screen.Welcome) else it }
+            dao.setting(DRAFT)?.split(SEPARATOR)?.takeIf { it.size == DRAFT_PAGES }?.let { draft = it }
+            stack.update { if (it.last() == Screen.Loading) listOf(if (settings.welcomed && settings.introduced) Screen.Home else Screen.Welcome) else it }
             // Wird die App zwangsweise beendet, löscht Android den Wecker. Beim Öffnen kommt er zurück.
             if (settings.welcomed) alarms.reschedule(settings.plan)
         }
@@ -124,11 +211,45 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
 
     fun open(detail: Screen.Detail) = stack.update { it + detail }
     fun openSkill(id: String) = open(Screen.SkillDetail(id))
-    fun openModule(module: Module) = open(Screen.ModuleList(module))
 
-    fun back() {
-        if (screen.value is Screen.Player) return finishPlayer(completed = false)
+    fun openWeek() {
+        weeksBack.value = 0
+        selectTab(Screen.Week)
+    }
+
+    /** Ein Schritt zurück, so wie die Zurück-Geste von Android. */
+    fun back() = when (val s = screen.value) {
+        is Screen.Write if s.page > 0 -> show(Screen.Write(s.page - 1))
+        is Screen.Evening if s.page > 0 -> show(Screen.Evening(eveningPage(s.page, -1)))
+        is Screen.Analysis if s.page > 0 -> show(Screen.Analysis(s.page - 1))
+        else -> close()
+    }
+
+    /** Schließt den ganzen Ablauf. Was schon gespeichert ist, bleibt. */
+    fun close() {
+        when (screen.value) {
+            is Screen.Player -> {
+                say("Übung beendet")
+                return finishPlayer(completed = false)
+            }
+            is Screen.Write -> if (draft.any(String::isNotBlank)) say("Gemerkt. Du kannst später weiterschreiben.")
+            is Screen.Mood, is Screen.Suggest -> say("Gespeichert")
+            else -> Unit
+        }
         leaveFlow()
+    }
+
+    private fun say(text: String, undo: (suspend () -> Unit)? = null) {
+        this.undo = undo
+        _message.value = Message(text, undo != null)
+    }
+
+    fun messageShown() { _message.value = null }
+
+    fun undo() {
+        val action = undo ?: return
+        undo = null
+        viewModelScope.launch { action() }
     }
 
     private fun leaveFlow() = stack.update { s ->
@@ -142,6 +263,8 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
     }
 
     // --- Abfrage --------------------------------------------------------------------------------
+
+    fun askStress() = show(Screen.EnterStress)
 
     /** Neuer Eintrag, oder die Korrektur des letzten, wenn „Zahl ändern“ offen ist. */
     fun enterStress(stress: Int) = act {
@@ -161,13 +284,13 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
         when {
             band == Band.HIGH -> startChain(id, stress)
             suggested -> show(Screen.Suggest(id, stress, suggest(SkillCatalog.calm, outcomes())))
-            else -> show(Screen.Saved(id, stress))
+            else -> show(Screen.Mood(id, stress))
         }
     }
 
     fun changeStress() {
         val id = when (val s = screen.value) {
-            is Screen.Saved -> s.checkInId
+            is Screen.Mood -> s.checkInId
             is Screen.Suggest -> s.checkInId
             is Screen.Chain -> session?.checkInId
             else -> null
@@ -175,16 +298,19 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
         show(Screen.ChangeStress(id))
     }
 
-    fun setMood(mood: Int) = editCheckIn { it.copy(mood = mood) }
+    fun setMood(mood: Int) {
+        editCheckIn { it.copy(mood = mood) }
+        (screen.value as? Screen.Mood)?.let { show(Screen.Saved(it.checkInId, it.stress)) }
+    }
 
     fun toggleTrigger(trigger: String) = editCheckIn {
-        val old = it.triggers.split(",").filter(String::isNotEmpty)
+        val old = it.triggerList()
         it.copy(triggers = (if (trigger in old) old - trigger else old + trigger).joinToString(","))
     }
 
     private fun editCheckIn(change: (CheckIn) -> CheckIn) {
         val id = when (val s = screen.value) {
-            is Screen.Saved -> s.checkInId
+            is Screen.Mood -> s.checkInId
             is Screen.Closing -> s.checkInId
             else -> null
         } ?: return
@@ -198,7 +324,7 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
     private suspend fun startChain(checkInId: Long?, stress: Int?) {
         val last = dao.lastCheckIn()?.takeIf { clock.millis() - it.at <= FRESH_MS }
         val chain = settings().chain
-        session = ChainSession(checkInId ?: last?.id, chain, emptyList(), stress ?: last?.stress ?: Band.HIGH.range.first)
+        session = ChainSession(checkInId ?: last?.id, chain, emptyList(), stress ?: last?.stress ?: Band.HIGH.range.first, manual = stress == null)
         showNextInChain()
     }
 
@@ -213,8 +339,8 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
     private fun showNextInChain() {
         val s = session ?: return goHome()
         val next = nextInChain(s.chain, s.done, s.helped) { SkillCatalog[it].kind }
-        if (next == null) show(Screen.Closing(s.checkInId, s.stress, null, null, chainDone = true))
-        else show(Screen.Chain(next, s.done.size + 1, s.chain.size, s.stress))
+        if (next == null) show(Screen.Closing(s.checkInId, s.stress, chain = true, chainDone = true))
+        else show(Screen.Chain(next, s.done.size + 1, s.chain.size, s.stress, s.manual))
     }
 
     fun startChainSkill() = act {
@@ -234,7 +360,7 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
     /** Beendet die Kette und fragt jetzt erst nach Stimmung und Auslöser. */
     fun endChain() {
         val s = session ?: return goHome()
-        show(Screen.Closing(s.checkInId, s.stress, null, null, chainDone = false))
+        show(Screen.Closing(s.checkInId, s.stress, chain = true, chainDone = false))
     }
 
     // --- Übungen --------------------------------------------------------------------------------
@@ -326,27 +452,167 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
         if (run?.askAt == null || run.before == null) goHome() else show(Screen.After(run.id, run.skillId, run.before))
     }
 
-    fun enterAfter(stress: Int) = closeQuestion { run ->
-        show(Screen.Closing(run.checkInId, stress, run.skillId, run.before, chainDone = false))
+    /** Auf der Startseite steht dieselbe Frage, dort kommt [runId] mit. */
+    fun enterAfter(stress: Int, runId: Long? = null) = closeQuestion(runId) { run ->
+        show(Screen.Result(run.checkInId, run.before ?: stress, stress))
         run.copy(after = stress, askAt = null)
     }
 
-    fun skipAfter() = closeQuestion { run ->
+    fun skipAfter(runId: Long? = null) = closeQuestion(runId) { run ->
         goHome()
         run.copy(askAt = null)
     }
 
-    private fun closeQuestion(change: (SkillRun) -> SkillRun) = act {
-        val s = screen.value as? Screen.After ?: return@act
-        val run = dao.run(s.runId) ?: return@act
+    private fun closeQuestion(runId: Long?, change: (SkillRun) -> SkillRun) = act {
+        val run = dao.run(runId ?: (screen.value as? Screen.After)?.runId ?: return@act) ?: return@act
         dao.update(change(run))
         alarms.cancelFollowUp(run.id)
     }
 
+    fun finishResult() {
+        val s = screen.value as? Screen.Result ?: return
+        show(Screen.Closing(s.checkInId, s.after, chain = false, chainDone = false))
+    }
+
+    // --- Tagebuch -------------------------------------------------------------------------------
+
+    fun write() = show(Screen.Write(0))
+
+    fun editDraft(page: Int, text: String) {
+        draft = draft.toMutableList().also { it[page] = text }
+        draftSave?.cancel()
+        draftSave = viewModelScope.launch {
+            delay(DRAFT_DELAY_MS)
+            saveDraft()
+        }
+    }
+
+    private suspend fun saveDraft() = dao.upsert(Setting(DRAFT, draft.joinToString(SEPARATOR)))
+
+    /** Beim Wechsel in eine andere App sofort sichern. */
+    fun keepDraft() {
+        if (draftSave?.isActive == true) {
+            draftSave?.cancel()
+            viewModelScope.launch { saveDraft() }
+        }
+    }
+
+    fun nextWritePage() {
+        val page = (screen.value as? Screen.Write)?.page ?: return
+        if (page == 0 && draft[0].isBlank()) say("Schreib zuerst ein paar Worte.") else show(Screen.Write(page + 1))
+    }
+
+    fun saveEntry() = act {
+        val (happened, thought, helped) = draft.map(String::trim)
+        val text = listOf(happened, thought, helped).filter(String::isNotEmpty)
+        if (text.isEmpty()) return@act say("Schreib zuerst ein paar Worte.")
+        val entry = DiaryEntry(at = clock.millis(), happened = happened, thought = thought, helped = helped)
+        val id = dao.insert(entry)
+        draftSave?.cancel()
+        draft = List(DRAFT_PAGES) { "" }
+        saveDraft()
+        refresh()
+        _reading.value = null
+        stack.value = listOf(Screen.Home, Screen.Diary, Screen.Understood(id))
+        viewModelScope.launch {
+            val r = reader.read(text.joinToString(" "))
+            // Bei Anzeichen einer Krise fragt die App nicht nach Themen, sie bleiben beim Eintrag offen.
+            dao.suggest(id, r.themes.map { it.label })
+            if (r.crisis) dao.update(entry.copy(id = id, hintShown = true))
+            _reading.value = r
+            // Der Eintrag wurde schon geschlossen: Dann kommt der Hinweis auf Hilfe trotzdem.
+            if (r.crisis && screen.value !is Screen.Player && screen.value != Screen.Understood(id)) show(Screen.Understood(id))
+        }
+    }
+
+    fun answerTheme(entryId: Long, label: String, fits: Boolean) { viewModelScope.launch { dao.answer(entryId, label, fits) } }
+
+    fun deleteEntry(id: Long) = act {
+        val entry = dao.diary(id) ?: return@act
+        val themes = dao.themesOf(id)
+        dao.deleteDiary(id)
+        leaveFlow()
+        say("Eintrag gelöscht") {
+            dao.insert(entry)
+            dao.addThemes(themes)
+        }
+    }
+
+    // --- Abendkarte -----------------------------------------------------------------------------
+
+    fun openEvening(day: Long = ZonedDateTime.now(clock).toLocalDate().toEpochDay()) = act {
+        if (evening.day != day) evening = dao.evening(day) ?: EveningCard(day)
+        show(Screen.Evening(0))
+    }
+
+    fun editEvening(change: (EveningCard) -> EveningCard) {
+        evening = change(evening).let { if (it.urge == 0) it.copy(acted = null) else it }
+    }
+
+    fun nextEveningPage() = act {
+        val page = (screen.value as? Screen.Evening)?.page ?: return@act
+        if (page < EVENING_PAGES - 1) return@act show(Screen.Evening(eveningPage(page, 1)))
+        dao.upsert(evening.copy(good = evening.good.trim()))
+        evening = EveningCard(0)
+        leaveFlow()
+        say("Abendkarte gespeichert")
+    }
+
+    /** Ohne Drang entfällt die Frage, ob danach gehandelt wurde. */
+    private fun eveningPage(page: Int, by: Int): Int = (page + by).let { if (it == 1 && evening.urge == 0) it + by else it }
+
+    // --- Verhaltensanalyse ----------------------------------------------------------------------
+
+    fun openAnalysis(checkInId: Long) = act {
+        if (analysis.checkInId != checkInId) analysis = dao.analysis(checkInId) ?: ChainAnalysis(checkInId, clock.millis())
+        show(Screen.Analysis(0))
+    }
+
+    fun editAnalysis(page: Int, answer: String) { analysis = analysis.with(page, answer) }
+
+    fun nextAnalysisPage() = act {
+        val page = (screen.value as? Screen.Analysis)?.page ?: return@act
+        if (page < analysis.answers.lastIndex) return@act show(Screen.Analysis(page + 1))
+        val text = analysis.answers.filter(String::isNotEmpty)
+        if (text.isEmpty()) {
+            say("Nichts ausgewählt, also nichts gespeichert.")
+            return@act leaveFlow()
+        }
+        dao.upsert(analysis)
+        val prevention = analysis.prevention
+        analysis = ChainAnalysis(0, 0)
+        _reading.value = null
+        show(Screen.AnalysisSaved(prevention))
+        viewModelScope.launch {
+            val crisis = reader.crisis(text.joinToString(". "))
+            _reading.value = Reading(emptySet(), crisis, byModel = true)
+            if (crisis && screen.value !is Screen.Player && screen.value !is Screen.AnalysisSaved) show(Screen.AnalysisSaved(prevention))
+        }
+    }
+
+    fun deleteAnalysis(checkInId: Long) = act {
+        val old = dao.analysis(checkInId) ?: return@act
+        dao.deleteAnalysis(checkInId)
+        leaveFlow()
+        say("Analyse gelöscht") { dao.upsert(old) }
+    }
+
+    // --- Woche ----------------------------------------------------------------------------------
+
+    fun moveWeek(by: Int) = weeksBack.update { (it - by).coerceAtLeast(0) }
+
+    fun mutePattern(title: String) = act {
+        saveSettings { it.copy(muted = it.muted + title) }
+        leaveFlow()
+        say("Gemerkt. Die App nennt das nicht mehr.") { saveSettings { it.copy(muted = it.muted - title) } }
+    }
+
+    fun unmuteAll() = edit { it.copy(muted = emptySet()) }
+
     // --- Einstellungen --------------------------------------------------------------------------
 
-    fun finishWelcome(person: String) = act {
-        saveSettings { it.copy(welcomed = true, person = person.trim()) }
+    fun finishWelcome() = act {
+        saveSettings { it.copy(welcomed = true, introduced = true) }
         alarms.reschedule(settings().plan)
         goHome()
     }
@@ -402,7 +668,12 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
     companion object {
         const val MAX_SUGGESTIONS = 3
         const val MAX_CHAIN = 4
+        const val DRAFT_PAGES = 3
+        const val EVENING_PAGES = 5
+        private const val DRAFT = "draft"
+        private const val SEPARATOR = "\u001F"
+        private const val DRAFT_DELAY_MS = 500L
         private const val QUESTION_OPEN_MS = 3 * 60 * 60_000L
-        private const val FRESH_MS = 30 * 60_000L
+        internal const val FRESH_MS = 30 * 60_000L
     }
 }

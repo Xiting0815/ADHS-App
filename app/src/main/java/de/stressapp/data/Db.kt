@@ -123,6 +123,7 @@ interface AppDao {
 
     @Query("SELECT * FROM EntryTheme") fun themes(): Flow<List<EntryTheme>>
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addThemes(themes: List<EntryTheme>)
+    @Query("SELECT * FROM EntryTheme WHERE entryId = :entryId") suspend fun themesOf(entryId: Long): List<EntryTheme>
     @Upsert suspend fun upsert(theme: EntryTheme)
     @Query("DELETE FROM EntryTheme WHERE entryId = :entryId AND confirmed IS NULL") suspend fun dropOpenThemes(entryId: Long)
 
@@ -135,12 +136,16 @@ interface AppDao {
     suspend fun answer(entryId: Long, label: String, confirmed: Boolean) = upsert(EntryTheme(entryId, label, confirmed))
 
     @Upsert suspend fun upsert(card: EveningCard)
+    @Query("SELECT * FROM EveningCard WHERE day = :day") suspend fun evening(day: Long): EveningCard?
     @Query("SELECT * FROM EveningCard ORDER BY day") fun evenings(): Flow<List<EveningCard>>
 
     @Upsert suspend fun upsert(analysis: ChainAnalysis)
+    @Query("DELETE FROM ChainAnalysis WHERE checkInId = :checkInId") suspend fun deleteAnalysis(checkInId: Long)
+    @Query("SELECT * FROM ChainAnalysis WHERE checkInId = :checkInId") suspend fun analysis(checkInId: Long): ChainAnalysis?
     @Query("SELECT * FROM ChainAnalysis ORDER BY at") fun analyses(): Flow<List<ChainAnalysis>>
 
     @Upsert suspend fun upsert(setting: Setting)
+    @Query("SELECT value FROM Setting WHERE name = :name") suspend fun setting(name: String): String?
     @Query("SELECT * FROM Setting") fun settings(): Flow<List<Setting>>
 }
 

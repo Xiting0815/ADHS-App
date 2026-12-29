@@ -9,7 +9,7 @@ import de.stressapp.domain.ReminderPlan
 import de.stressapp.ui.Alarms
 import java.time.ZonedDateTime
 
-/** Es ist immer nur die nächste Frage gestellt. Klingelt sie, wird die übernächste geplant. */
+/** Von jeder Art ist immer nur die nächste Erinnerung gestellt. Klingelt sie, wird die übernächste geplant. */
 class AndroidAlarms(private val context: Context, private val dao: AppDao) : Alarms {
     private val manager = context.getSystemService(AlarmManager::class.java)
 
@@ -17,6 +17,8 @@ class AndroidAlarms(private val context: Context, private val dao: AppDao) : Ala
         val now = ZonedDateTime.now()
         val next = plan.next(now).toInstant().toEpochMilli()
         set(next, AlarmReceiver.pending(context, AlarmReceiver.ASK, next))
+        set(plan.nextEvening(now).toInstant().toEpochMilli(), AlarmReceiver.pending(context, AlarmReceiver.EVENING))
+        set(plan.nextReview(now).toInstant().toEpochMilli(), AlarmReceiver.pending(context, AlarmReceiver.REVIEW))
         dao.dropFutureReminders(now.toInstant().toEpochMilli())
         dao.upsert(Reminder(next))
     }

@@ -23,3 +23,14 @@ class AnalysisDueTest {
     @Test fun `bei mehreren hohen Werten hintereinander zaehlt der hoechste`() =
         assertEquals(9, analysisDue(listOf(CheckIn(3, 9 * hour, 7), peak, CheckIn(4, 11 * hour, 8), calm), emptyList(), 13 * hour)?.stress)
 }
+
+class AnswerTest {
+    private val options = listOf("Wut", "Angst", "Scham")
+
+    @Test fun `angetippte und eigene Antworten lassen sich wieder trennen`() {
+        assertEquals("Wut, Angst, mir war heiß, sehr", joinAnswer(listOf("Wut", "Angst"), " mir war heiß, sehr "))
+        assertEquals(listOf("Wut", "Angst") to "mir war heiß, sehr", splitAnswer("Wut, Angst, mir war heiß, sehr", options))
+        assertEquals(emptyList<String>() to "", splitAnswer("", options))
+        assertEquals("", joinAnswer(emptyList(), " "))
+    }
+}

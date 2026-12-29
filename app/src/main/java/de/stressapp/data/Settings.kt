@@ -13,6 +13,10 @@ data class Settings(
     val cautionsSeen: Set<String> = emptySet(),
     /** Stimme und Musik während der Übungen */
     val sound: Boolean = true,
+    /** Die Einführung in die vier Bereiche wurde gezeigt. Version 1.0 hatte sie noch nicht. */
+    val introduced: Boolean = false,
+    /** Namen ausgeblendeter Muster */
+    val muted: Set<String> = emptySet(),
 ) {
     val plan get() = ReminderPlan(intervalHours, pausedOn)
 
@@ -24,6 +28,8 @@ data class Settings(
         Setting("person", person),
         Setting("cautionsSeen", cautionsSeen.joinToString(",")),
         Setting("sound", sound.toString()),
+        Setting("introduced", introduced.toString()),
+        Setting("muted", muted.joinToString("|")),
     )
 
     companion object {
@@ -39,6 +45,8 @@ data class Settings(
                 person = m["person"].orEmpty(),
                 cautionsSeen = list("cautionsSeen").orEmpty().toSet(),
                 sound = m["sound"]?.toBoolean() ?: default.sound,
+                introduced = m["introduced"].toBoolean(),
+                muted = m["muted"].orEmpty().split("|").filter(String::isNotEmpty).toSet(),
             )
         }
     }

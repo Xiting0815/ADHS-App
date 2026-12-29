@@ -30,10 +30,11 @@ data class History(
 enum class PatternKind { HIGH, TRIGGER, TOPIC, SLEEP, HOUR, NO_EFFECT }
 
 /**
+ * @param title kurzer Name, unter dem sich das Muster auch ausblenden lässt
  * @param skillId passender Skill, bei [PatternKind.NO_EFFECT] der Skill ohne Wirkung
  * @param evidence Zeitpunkte der Einträge, aus denen das Muster stammt
  */
-data class Pattern(val kind: PatternKind, val text: String, val skillId: String?, val evidence: List<LocalDateTime>, val hour: Int? = null)
+data class Pattern(val kind: PatternKind, val title: String, val text: String, val skillId: String?, val evidence: List<LocalDateTime>)
 
 private const val WINDOW_DAYS = 14L
 private const val TIMES = 3
@@ -49,6 +50,9 @@ private val SKILL_FOR = mapOf(
     "Grübeln" to "wahrnehmen", "Schlaf" to "muskeln", "Alleinsein" to "gefuehl-benennen",
     "Zu viele Reize" to "fuenf-sinne", "Selbstabwertung" to "nicht-bewerten",
 )
+
+/** Ein Skill, der zu einem Thema oder Auslöser passt. */
+fun skillFor(label: String): String? = SKILL_FOR[topic(label)]
 
 internal fun oneDecimal(value: Double): String = String.format(Locale.GERMANY, "%.1f", value).removeSuffix(",0")
 
@@ -73,9 +77,9 @@ private fun highPattern(history: History, stress: List<StressPoint>, today: Loca
     // Heute fehlt morgens noch, deshalb darf die Reihe auch gestern enden.
     val end = listOf(today, today.minusDays(1)).firstOrNull { d -> (0L until TIMES).all { (daily[d.minusDays(it)] ?: 0.0) >= HIGH_STRESS } }
     return when {
-        end != null -> Pattern(PatternKind.HIGH, "Dein Stress lag 3 Tage in Folge im Schnitt bei 7 oder höher. $ask", null, since(end.minusDays(2)))
+        end != null -> Pattern(PatternKind.HIGH, "Viel Stress", "Dein Stress lag 3 Tage in Folge im Schnitt bei 7 oder höher. $ask", null, since(end.minusDays(2)))
         daily.size >= WEEK_MIN_DAYS && daily.values.average() >= WEEK_MEAN ->
-            Pattern(PatternKind.HIGH, "Dein Stress lag in den letzten 7 Tagen im Schnitt bei ${oneDecimal(daily.values.average())}. $ask", null, since(today.minusDays(6)))
+            Pattern(PatternKind.HIGH, "Viel Stress", "Dein Stress lag in den letzten 7 Tagen im Schnitt bei ${oneDecimal(daily.values.average())}. $ask", null, since(today.minusDays(6)))
         else -> null
     }
 }
@@ -88,7 +92,7 @@ private fun triggerPatterns(stress: List<StressPoint>): List<Pair<String, Patter
         .toList().sortedByDescending { it.second.size }
         .map { (label, at) ->
             topic(label) to Pattern(
-                PatternKind.TRIGGER, "$label war in 14 Tagen ${at.size} Mal der Auslöser, jedes Mal mit Stress ab 7.", SKILL_FOR[topic(label)], at,
+                PatternKind.TRIGGER, topic(label), "$label war in 14 Tagen ${at.size} Mal der Auslöser, jedes Mal mit Stress ab 7.", SKILL_FOR[topic(label)], at,
             )
         }
 
@@ -99,7 +103,7 @@ private fun topicPatterns(stress: List<StressPoint>, themes: List<TopicPoint>, n
         .mapValues { (_, at) -> at.sorted() to at.map { it.toLocalDate() }.distinct().size }
         .filterValues { it.second >= TIMES }
         .toList().sortedByDescending { it.second.second }
-        .map { (label, found) -> Pattern(PatternKind.TOPIC, "$label kam in 14 Tagen an ${found.second} Tagen vor.", SKILL_FOR[label], found.first) }
+        .map { (label, found) -> Pattern(PatternKind.TOPIC, label, "$label kam in 14 Tagen an ${found.second} Tagen vor.", SKILL_FOR[label], found.first) }
 
 private fun sleepPattern(history: History, stress: List<StressPoint>, window: ClosedRange<LocalDate>): Pattern? {
     val known = history.dailyStress(window).filterKeys { it in history.nights }
@@ -110,7 +114,7 @@ private fun sleepPattern(history: History, stress: List<StressPoint>, window: Cl
     val points = oneDecimal(more).let { if (it == "1") "1 Punkt" else "$it Punkte" }
     val days = short.map { it.key }.toSet()
     return Pattern(
-        PatternKind.SLEEP, "Nach Nächten unter 6 Stunden war dein Stress im Schnitt $points höher.", SKILL_FOR["Schlaf"],
+        PatternKind.SLEEP, "Kurze Nächte", "Nach Nächten unter 6 Stunden war dein Stress im Schnitt $points höher.", SKILL_FOR["Schlaf"],
         stress.map { it.at }.filter { it.toLocalDate() in days },
     )
 }
@@ -122,7 +126,7 @@ private fun hourPatterns(stress: List<StressPoint>): List<Pattern> =
         .filterValues { it.second >= TIMES }
         .toList().sortedByDescending { it.second.second }
         .map { (hour, found) ->
-            Pattern(PatternKind.HOUR, "Um $hour Uhr war dein Stress in 14 Tagen an ${found.second} Tagen bei 7 oder mehr.", "ausatmen", found.first, hour)
+            Pattern(PatternKind.HOUR, "Um $hour Uhr", "Um $hour Uhr war dein Stress in 14 Tagen an ${found.second} Tagen bei 7 oder mehr.", "ausatmen", found.first)
         }
 
 private fun noEffectPatterns(runs: List<RunPoint>, window: ClosedRange<LocalDate>): List<Pattern> =
@@ -130,5 +134,5 @@ private fun noEffectPatterns(runs: List<RunPoint>, window: ClosedRange<LocalDate
         val last = all.takeLast(TIMES)
         val name = SkillCatalog.all.firstOrNull { it.id == id }?.name
         if (name == null || last.size < TIMES || last.last().at.toLocalDate() !in window || last.any { it.outcome.after < it.outcome.before }) null
-        else Pattern(PatternKind.NO_EFFECT, "„$name“ hat die letzten $TIMES Mal nicht geholfen.", id, last.map { it.at })
+        else Pattern(PatternKind.NO_EFFECT, name, "„$name“ hat die letzten $TIMES Mal nicht geholfen.", id, last.map { it.at })
     }

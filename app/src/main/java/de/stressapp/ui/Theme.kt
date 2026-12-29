@@ -7,6 +7,8 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -27,7 +29,7 @@ private fun style(size: Int, line: Int, weight: FontWeight) =
 
 private val Type = Typography(
     displayLarge = style(72, 76, FontWeight.Bold),
-    headlineLarge = style(32, 38, FontWeight.Bold),
+    headlineLarge = style(30, 36, FontWeight.Bold),
     headlineMedium = style(26, 32, FontWeight.Bold),
     titleLarge = style(20, 26, FontWeight.Bold),
     titleMedium = style(17, 23, FontWeight.Bold),
@@ -52,6 +54,7 @@ private val Light = lightColorScheme(
     surface = Color.White, onSurface = Ink,
     surfaceContainer = Color(0xFFE6EFED), onSurfaceVariant = Color(0xFF465B5E),
     outline = Color(0xFF6B8084), outlineVariant = Color(0xFFCAD6D4),
+    inverseSurface = Ink, inverseOnSurface = Color.White, inversePrimary = Apricot,
 )
 
 private val Dark = darkColorScheme(
@@ -62,6 +65,7 @@ private val Dark = darkColorScheme(
     surface = Color(0xFF0E1A1C), onSurface = Color(0xFFE3EDEC),
     surfaceContainer = Color(0xFF1B2C2F), onSurfaceVariant = Color(0xFFA9BDBB),
     outline = Color(0xFF7F9694), outlineVariant = Color(0xFF2E4144),
+    inverseSurface = Color(0xFFE3EDEC), inverseOnSurface = Ink, inversePrimary = Petrol,
 )
 
 /** Während einer Übung ist der Bildschirm immer dunkel und ruhig. */
@@ -75,8 +79,23 @@ private val Exercise = darkColorScheme(
     outline = Color(0xFFC9DCDA), outlineVariant = Color(0xFF3A5A5F),
 )
 
+/** Farben, für die Material keine Rolle hat: die große Karte auf „Heute“ und die drei Stressbereiche. */
+data class Palette(val hero: Color, val low: Color, val mid: Color, val high: Color, val bar: Color)
+
+private val LightPalette = Palette(Petrol, Color(0xFFCFE2DF), Color(0xFFF8DCC8), Apricot, Color(0xFF5F8A87))
+private val DarkPalette = Palette(Color(0xFF153C41), Color(0xFF2C4A4C), Color(0xFF4A3A2E), Color(0xFF7A4A2B), Color(0xFF6FA39E))
+val LocalPalette = staticCompositionLocalOf { LightPalette }
+
 @Composable
-fun StressTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) = Themed(if (dark) Dark else Light, content)
+fun StressTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) =
+    CompositionLocalProvider(LocalPalette provides if (dark) DarkPalette else LightPalette) { Themed(if (dark) Dark else Light, content) }
+
+/** Weiße Schrift und weiße Knöpfe auf der großen Karte. */
+@Composable
+fun HeroTheme(content: @Composable () -> Unit) {
+    val hero = LocalPalette.current.hero
+    Themed(Exercise.copy(background = hero, surface = hero), content)
+}
 
 @Composable
 fun ExerciseTheme(content: @Composable () -> Unit) = Themed(Exercise, content)

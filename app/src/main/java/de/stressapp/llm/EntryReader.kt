@@ -1,6 +1,7 @@
 package de.stressapp.llm
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * @param themes Vorschläge. Sie zählen erst, wenn sie bestätigt wurden.
@@ -27,13 +28,16 @@ class EntryReader(private val model: LanguageModel) {
     /** Ergänzt Wendungen, die auch ohne Sprachmodell eindeutig sind. Null bleibt null: Antwort nicht lesbar. */
     fun complete(entry: String, found: Set<Theme>?): Set<Theme>? = found?.plus(CLEAR.filterValues { it.containsMatchIn(entry.lowercase()) }.keys)
 
+    /** Antwortet der Systemdienst nicht, geht es nach zehn Sekunden mit der Wortliste weiter. */
     private suspend fun <T> attempt(block: suspend () -> T): T? = try {
-        block()
+        withTimeoutOrNull(TIMEOUT_MS) { block() }
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
         null
     }
+
+    private companion object { const val TIMEOUT_MS = 10_000L }
 }
 
 private val CLEAR = mapOf(

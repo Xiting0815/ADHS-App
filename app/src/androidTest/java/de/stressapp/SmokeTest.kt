@@ -7,13 +7,15 @@ import android.media.AudioManager
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import de.stressapp.data.EncryptedDb
@@ -40,33 +42,51 @@ class SmokeTest {
         // Einrichten
         tap("Weiter")
         tap("Weiter")
-        tap("Los geht's")
-        compose.waitUntilAtLeastOneExists(hasText("Wie hoch ist dein Stress gerade?"), WAIT)
+        tap("Später")
+        compose.waitUntilAtLeastOneExists(hasText("Heute"), WAIT)
 
         // Der Wecker steht wirklich im System.
-        assertTrue("Kein Wecker geplant", waitFor { AlarmReceiver.ASK in shell("dumpsys alarm") })
+        for (action in listOf(AlarmReceiver.ASK, AlarmReceiver.EVENING, AlarmReceiver.REVIEW)) {
+            assertTrue("Kein Wecker für $action", waitFor { action in shell("dumpsys alarm") })
+        }
 
-        // Eintragen, danach über „Skills“ und den Test des Sprachmodells: Der Emulator hat keins, abstürzen darf nichts.
-        compose.onNodeWithContentDescription("Stress 2 von 10").performScrollTo().performClick()
-        compose.waitUntilAtLeastOneExists(hasText("Gespeichert: Stress 2"), WAIT)
+        // Eintragen. Je nach Uhrzeit steht die Frage schon auf „Heute“, sonst öffnet sie ein Knopf.
+        if (compose.onAllNodesWithContentDescription("Stress 2 von 10, ruhig").fetchSemanticsNodes().isEmpty()) tap("Stress eintragen")
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Stress 2 von 10, ruhig"), WAIT)
+        compose.onNodeWithContentDescription("Stress 2 von 10, ruhig").performScrollTo().performClick()
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Stimmung gut"), WAIT)
         compose.onNodeWithContentDescription("Stimmung gut").performScrollTo().performClick()
         tap("Fertig")
-        compose.waitUntilAtLeastOneExists(hasContentDescription("Stress 2 von 10"), WAIT)
-        tap("Einstellungen")
+
+        // Tagebuch: Der Emulator hat kein Sprachmodell, die Wortliste liest den Eintrag.
+        tap("Ins Tagebuch schreiben")
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Was ist passiert?"), WAIT)
+        compose.onNodeWithContentDescription("Was ist passiert?").performTextInput("Streit mit einem Freund")
+        tap("Jetzt speichern")
+        compose.waitUntilAtLeastOneExists(hasText("Stimmt das so?"), WAIT)
+        tap("Stimmt")
+        tap("Fertig")
+        compose.waitUntilAtLeastOneExists(hasText("Streit mit einem Freund"), WAIT)
+
+        // Auch der Test des Sprachmodells darf ohne Modell nicht abstürzen.
+        tap("Heute")
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Einstellungen"), WAIT)
+        compose.onNodeWithContentDescription("Einstellungen").performClick()
         tap("Test des Sprachmodells")
         tap("Test starten")
         compose.waitUntilAtLeastOneExists(hasText("Test nicht möglich"), WAIT)
 
         // Eine Übung mit Ton läuft von selbst in den zweiten Schritt.
         compose.onNodeWithContentDescription("Zurück").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Skillskette und Person"), WAIT)
+        compose.onNodeWithContentDescription("Zurück").performClick()
         tap("Skills")
-        tap("Stresstoleranz")
         tap("STOP")
         tap("Üben, 1 Minute")
         compose.waitUntilAtLeastOneExists(hasText("Stehen bleiben"), WAIT)
         assertTrue("Kein Ton", waitFor { context.getSystemService(AudioManager::class.java).isMusicActive })
         compose.waitUntilAtLeastOneExists(hasText("Tief durchatmen"), WAIT)
-        tap("Beenden")
+        compose.onNodeWithContentDescription("Übung beenden").performClick()
 
         // Die Datei ist verschlüsselt, und ein zweites Öffnen mit dem verpackten Schlüssel liest den Eintrag.
         val file = context.getDatabasePath(EncryptedDb.FILE)
@@ -74,7 +94,9 @@ class SmokeTest {
         assertFalse("Datenbank ist nicht verschlüsselt", head.startsWith("SQLite format"))
         val second = EncryptedDb.open(context)
         val entries = runBlocking { second.dao().checkInsSince(0).first() }
+        val written = runBlocking { second.dao().diarySince(0).first() }
         second.close()
+        assertEquals(listOf("Streit mit einem Freund"), written.map { it.happened })
         assertEquals(listOf(2 to 3), entries.map { it.stress to it.mood })
     }
 
@@ -98,8 +120,11 @@ class SmokeTest {
     }
 
     private fun tap(text: String) {
-        compose.waitUntilAtLeastOneExists(hasText(text), WAIT)
-        val node = compose.onNodeWithText(text)
+        val button = hasText(text) and hasClickAction()
+        compose.waitUntilAtLeastOneExists(button, WAIT)
+        // Beim Bildschirmwechsel stehen alter und neuer Bildschirm kurz übereinander.
+        compose.waitForIdle()
+        val node = compose.onNode(button)
         try { node.performScrollTo() } catch (_: AssertionError) { /* Liegt fest unten, ohne Scrollen erreichbar. */ }
         node.performClick()
     }

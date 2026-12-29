@@ -5,13 +5,17 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.stressapp.data.AppDatabase
 import de.stressapp.data.CheckIn
+import de.stressapp.data.DiaryItem
 import de.stressapp.data.SkillRun
 import de.stressapp.domain.Playback
 import de.stressapp.domain.ReminderPlan
+import de.stressapp.llm.EntryReader
+import de.stressapp.llm.LanguageModel
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -35,6 +39,7 @@ import org.robolectric.annotation.Config
 class AppViewModelTest {
     private val clock = MutableClock(ZonedDateTime.of(2026, 12, 29, 14, 0, 0, 0, ZoneId.of("Europe/Berlin")))
     private val alarms = FakeAlarms()
+    private val model = FakeModel()
     private lateinit var db: AppDatabase
     private lateinit var vm: AppViewModel
 
@@ -43,8 +48,8 @@ class AppViewModelTest {
         Dispatchers.setMain(dispatcher)
         db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java)
             .allowMainThreadQueries().setQueryExecutor { it.run() }.setTransactionExecutor { it.run() }.build()
-        vm = AppViewModel(db.dao(), alarms, clock)
-        vm.finishWelcome("")
+        vm = AppViewModel(db.dao(), alarms, clock, EntryReader(model))
+        vm.finishWelcome()
     }
 
     @After fun tearDown() {
@@ -65,7 +70,7 @@ class AppViewModelTest {
     }
 
     @Test fun `jeder Start plant neu, falls Android den Wecker geloescht hat`() {
-        AppViewModel(db.dao(), alarms, clock)
+        AppViewModel(db.dao(), alarms, clock, EntryReader(model))
         assertEquals(2, alarms.rescheduled)
     }
 
@@ -73,7 +78,7 @@ class AppViewModelTest {
         startCalm("muskeln")
         vm.finishPlayer(true)
         val run = runs().single().id
-        vm = AppViewModel(db.dao(), alarms, clock)
+        vm = AppViewModel(db.dao(), alarms, clock, EntryReader(model))
         vm.openAfter(run)
         screen<Screen.After>()
         vm.back()
@@ -82,8 +87,9 @@ class AppViewModelTest {
 
     @Test fun `niedriger Stress wird gespeichert und fuehrt zur Stimmung`() {
         vm.enterStress(2)
-        screen<Screen.Saved>()
+        screen<Screen.Mood>()
         vm.setMood(3)
+        screen<Screen.Saved>()
         assertEquals(listOf(2 to 3), checkIns().map { it.stress to it.mood })
     }
 
@@ -103,7 +109,7 @@ class AppViewModelTest {
             clock.plusMinutes(30)
         }
         vm.enterStress(5)
-        screen<Screen.Saved>()
+        screen<Screen.Mood>()
     }
 
     @Test fun `am naechsten Tag gibt es wieder Vorschlaege`() {
@@ -199,6 +205,8 @@ class AppViewModelTest {
         vm.enterAfter(3)
         assertEquals(3, runs().single().after)
         assertNull(vm.state.value.openQuestion)
+        assertEquals(Screen.Result(1, 5, 3), vm.screen.value)
+        vm.finishResult()
         assertEquals(3, screen<Screen.Closing>().stress)
         assertEquals(listOf(1L), alarms.cancelled)
     }
@@ -289,6 +297,237 @@ class AppViewModelTest {
         vm.setPausedToday(false)
         assertNull(vm.state.value.settings.pausedOn)
         assertEquals(3, alarms.rescheduled)
+    }
+
+    // --- Startseite ---
+
+    @Test fun `die Frage steht auf der Startseite, bis sie fuer diese Zeit beantwortet ist`() {
+        assertEquals(14, vm.state.value.slot)
+        assertTrue(vm.state.value.questionDue)
+        vm.enterStress(2)
+        vm.goHome()
+        assertFalse(vm.state.value.questionDue)
+        clock.plusMinutes(121)
+        vm.refresh()
+        assertTrue(vm.state.value.questionDue)
+        clock.now = clock.now.withHour(21)
+        vm.refresh()
+        assertNull(vm.state.value.slot)
+        assertFalse(vm.state.value.questionDue)
+    }
+
+    @Test fun `die Nachfrage laesst sich direkt auf der Startseite beantworten`() {
+        startCalm("ausatmen")
+        vm.finishPlayer(true)
+        vm.goHome()
+        vm.enterAfter(2, runId = 1)
+        assertEquals(2, runs().single().after)
+        screen<Screen.Result>()
+    }
+
+    @Test fun `wer von Version 1 kommt, sieht einmal die Einfuehrung und behaelt alles`() {
+        vm.setPerson("Beispiel")
+        runBlocking { db.dao().upsert(de.stressapp.data.Setting("introduced", "false")) }
+        vm = newModel()
+        screen<Screen.Welcome>()
+        vm.finishWelcome()
+        assertEquals("Beispiel", vm.state.value.settings.person)
+        vm = newModel()
+        screen<Screen.Home>()
+    }
+
+    // --- Tagebuch ---
+
+    private fun entries() = vm.state.value.diary.filterIsInstance<DiaryItem.Entry>()
+
+    private fun write(vararg text: String) {
+        vm.write()
+        text.forEachIndexed { i, t -> vm.editDraft(i, t) }
+        vm.saveEntry()
+    }
+
+    @Test fun `ein Eintrag geht durch drei Seiten, Zurueck geht je eine Seite`() {
+        vm.write()
+        vm.nextWritePage()
+        assertEquals("ohne Text geht es nicht weiter", Screen.Write(0), vm.screen.value)
+        vm.editDraft(0, "Streit mit dem Nachbarn")
+        vm.nextWritePage()
+        vm.nextWritePage()
+        assertEquals(Screen.Write(2), vm.screen.value)
+        vm.back()
+        assertEquals(Screen.Write(1), vm.screen.value)
+        vm.saveEntry()
+        screen<Screen.Understood>()
+        assertEquals("Streit mit dem Nachbarn", entries().single().entry.happened)
+        vm.back()
+        screen<Screen.Diary>()
+    }
+
+    @Test fun `erkannte Themen zaehlen erst nach der Bestaetigung`() {
+        model.themes = "Streit, Schlaf"
+        write("Beispiel")
+        val id = screen<Screen.Understood>().entryId
+        assertEquals(listOf("Streit", "Schlaf").toSet(), entries().single().themes.map { it.label }.toSet())
+        assertEquals(emptyList<String>(), entries().single().confirmed)
+        vm.answerTheme(id, "Streit", true)
+        vm.answerTheme(id, "Schlaf", false)
+        assertEquals(listOf("Streit"), entries().single().confirmed)
+        assertFalse(vm.reading.value!!.crisis)
+    }
+
+    @Test fun `bei Anzeichen von Suizidgedanken kommt der Hinweis und wird vermerkt`() {
+        model.crisis = "Ja"
+        write("Beispiel")
+        assertTrue(vm.reading.value!!.crisis)
+        assertTrue(entries().single().entry.hintShown)
+    }
+
+    @Test fun `der Hinweis kommt auch, wenn der Eintrag schon geschlossen ist`() {
+        model.crisis = "Ja"
+        model.gate = CompletableDeferred()
+        write("Beispiel")
+        vm.close()
+        screen<Screen.Diary>()
+        model.gate!!.complete(Unit)
+        screen<Screen.Understood>()
+        assertTrue(vm.reading.value!!.crisis)
+    }
+
+    @Test fun `der Hinweis kommt auch ohne Sprachmodell`() {
+        model.ready = false
+        write("Ich will nicht mehr leben.")
+        assertTrue(vm.reading.value!!.crisis)
+    }
+
+    @Test fun `angefangener Text ueberlebt Schliessen und Neustart, nach dem Speichern ist er weg`() {
+        vm.write()
+        vm.editDraft(0, "Angefangen\nzweite Zeile")
+        vm.keepDraft()
+        vm.close()
+        assertEquals("Gemerkt. Du kannst später weiterschreiben.", vm.message.value?.text)
+        vm = newModel()
+        assertEquals("Angefangen\nzweite Zeile", vm.draft[0])
+        vm.write()
+        vm.saveEntry()
+        assertEquals("", newModel().draft[0])
+    }
+
+    @Test fun `ein geloeschter Eintrag laesst sich mit Themen zurueckholen`() {
+        model.themes = "Streit"
+        write("Beispiel")
+        val id = screen<Screen.Understood>().entryId
+        vm.answerTheme(id, "Streit", true)
+        vm.back()
+        vm.open(Screen.EntryView(id))
+        val before = entries()
+        vm.deleteEntry(id)
+        screen<Screen.Diary>()
+        assertEquals(0, entries().size)
+        vm.undo()
+        assertEquals(before, entries())
+    }
+
+    @Test fun `der Eintrag traegt den letzten Stresswert der drei Stunden davor`() {
+        vm.enterStress(8)
+        clock.plusMinutes(60)
+        write("Beispiel")
+        assertEquals(8, entries().first().stress)
+        clock.plusMinutes(180)
+        write("Spaeter")
+        assertNull(entries().first().stress)
+    }
+
+    // --- Abendkarte ---
+
+    @Test fun `die Abendkarte ist ab 19 Uhr dran, bis sie ausgefuellt ist`() {
+        assertFalse(vm.state.value.eveningDue)
+        clock.now = clock.now.withHour(19)
+        vm.refresh()
+        assertTrue(vm.state.value.eveningDue)
+        vm.openEvening()
+        vm.editEvening { it.copy(urge = 0) }
+        vm.nextEveningPage()
+        assertEquals("ohne Drang entfällt die zweite Frage", Screen.Evening(2), vm.screen.value)
+        vm.back()
+        assertEquals(Screen.Evening(0), vm.screen.value)
+        repeat(4) { vm.nextEveningPage() }
+        screen<Screen.Home>()
+        assertFalse(vm.state.value.eveningDue)
+        assertEquals(1, vm.state.value.diary.size)
+    }
+
+    // --- Verhaltensanalyse ---
+
+    @Test fun `die Analyse wird nach der Spitze angeboten, auch wenn erst der Skill sie beendet`() {
+        vm.enterStress(9)
+        assertNull(vm.state.value.peak)
+        startWithoutCaution()
+        clock.plusMinutes(2)
+        vm.finishPlayer(true)
+        vm.enterChainAfter(4)
+        val peak = vm.state.value.peak!!
+        assertEquals(9, peak.stress)
+        vm.openAnalysis(peak.id)
+        vm.editAnalysis(0, "Ein Gespräch")
+        repeat(5) { vm.nextAnalysisPage() }
+        vm.editAnalysis(5, "Früher Pause machen")
+        vm.nextAnalysisPage()
+        assertEquals("Früher Pause machen", screen<Screen.AnalysisSaved>().prevention)
+        assertNull(vm.state.value.peak)
+        assertEquals(1, vm.state.value.diary.size)
+    }
+
+    @Test fun `eine leere Analyse wird nicht gespeichert`() {
+        vm.enterStress(9)
+        vm.openAnalysis(1)
+        repeat(6) { vm.nextAnalysisPage() }
+        screen<Screen.Home>()
+        assertEquals(0, vm.state.value.diary.size)
+    }
+
+    // --- Woche ---
+
+    @Test fun `ein Muster laesst sich ausblenden und wieder zurueckholen`() {
+        repeat(3) {
+            vm.enterStress(8); vm.endChain(); vm.toggleTrigger("Streit"); vm.goHome()
+            // Dazwischen ruhige Tage und andere Uhrzeiten, sonst fallen noch andere Muster auf.
+            repeat(4) { clock.plusMinutes(13 * 60); vm.enterStress(1); vm.goHome() }
+        }
+        assertEquals("Streit", vm.state.value.week?.pattern?.title)
+        vm.mutePattern("Streit")
+        assertNull(vm.state.value.week?.pattern)
+        vm.undo()
+        assertEquals("Streit", vm.state.value.week?.pattern?.title)
+    }
+
+    @Test fun `die Woche laesst sich zurueckblaettern, aber nicht in die Zukunft`() {
+        vm.enterStress(3)
+        clock.plusMinutes(7 * 24 * 60)
+        vm.refresh()
+        assertTrue(vm.state.value.hasEarlierWeek)
+        vm.moveWeek(-1)
+        assertEquals(3.0, vm.state.value.week?.mean)
+        assertFalse(vm.state.value.hasEarlierWeek)
+        vm.moveWeek(1)
+        vm.moveWeek(1)
+        assertEquals(0, vm.state.value.weeksBack)
+    }
+
+    private fun newModel() = AppViewModel(db.dao(), alarms, clock, EntryReader(model))
+
+    class FakeModel : LanguageModel {
+        var themes = "keins"
+        var crisis = "Nein"
+        var ready = true
+        var gate: CompletableDeferred<Unit>? = null
+        override suspend fun status() = if (ready) LanguageModel.Status.READY else LanguageModel.Status.UNAVAILABLE
+        override suspend fun download(onBytes: (Long) -> Unit) = error("Nie ungefragt laden")
+        override suspend fun name() = "Probe"
+        override suspend fun answer(prompt: String): String {
+            gate?.await()
+            return if ("Ja oder Nein" in prompt) crisis else themes
+        }
+        override fun close() = Unit
     }
 
     private fun startWithoutCaution() {

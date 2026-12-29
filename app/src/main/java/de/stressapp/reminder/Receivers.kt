@@ -34,12 +34,22 @@ class AlarmReceiver : BroadcastReceiver() {
                 Notifications.cancelAsk(context)
                 plan.snooze(now)?.let(app.alarms::snooze)
             }
+            EVENING -> {
+                app.alarms.reschedule(plan)
+                if (mayAsk(plan, now) && app.db.dao().evening(now.toLocalDate().toEpochDay()) == null) Notifications.evening(context)
+            }
+            REVIEW -> {
+                app.alarms.reschedule(plan)
+                if (mayAsk(plan, now) && app.db.dao().lastCheckIn() != null) Notifications.review(context)
+            }
             SKIP -> Notifications.cancelAsk(context)
         }
     }
 
+    private fun mayAsk(plan: ReminderPlan, now: ZonedDateTime) = !ReminderPlan.isQuiet(now) && plan.pausedOn != now.toLocalDate()
+
     private fun ask(context: Context, plan: ReminderPlan, now: ZonedDateTime) {
-        if (ReminderPlan.isQuiet(now) || plan.pausedOn == now.toLocalDate()) return
+        if (!mayAsk(plan, now)) return
         val evening = now.toLocalDate().atTime(20, 0).atZone(now.zone)
         val end = minOf(plan.next(now), evening)
         Notifications.ask(context, Duration.between(now, end).toMillis(), plan.snooze(now) != null)
@@ -51,6 +61,8 @@ class AlarmReceiver : BroadcastReceiver() {
         const val FOLLOW_UP = "de.stressapp.FOLLOW_UP"
         const val SNOOZE = "de.stressapp.SNOOZE"
         const val SKIP = "de.stressapp.SKIP"
+        const val EVENING = "de.stressapp.EVENING"
+        const val REVIEW = "de.stressapp.REVIEW"
         private const val VALUE = "value"
         private const val RECENT_MS = 30 * 60_000L
 

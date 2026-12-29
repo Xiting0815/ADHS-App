@@ -27,6 +27,8 @@ class DiaryTest {
     private val dao = db.dao()
     private fun ms(day: Int, hour: Int) = LocalDateTime.of(2026, 12, day, hour, 0).atZone(zone).toInstant().toEpochMilli()
 
+    private suspend fun history() = historyOf(dao.checkInsSince(0).first(), dao.runs().first(), dao.diarySince(0).first(), dao.themes().first(), dao.evenings().first(), zone)
+
     @After fun close() = db.close()
 
     @Test fun `nur bestaetigte Themen zaehlen fuer Muster`() = runBlocking {
@@ -34,7 +36,7 @@ class DiaryTest {
         dao.suggest(id, listOf("Streit", "Grübeln", "Schlaf"))
         dao.answer(id, "Streit", true)
         dao.answer(id, "Grübeln", false)
-        assertEquals(listOf(TopicPoint(LocalDateTime.of(2026, 12, 28, 19, 0), "Streit")), dao.history(0, zone).themes)
+        assertEquals(listOf(TopicPoint(LocalDateTime.of(2026, 12, 28, 19, 0), "Streit")), history().themes)
     }
 
     @Test fun `eine neue Erkennung ueberschreibt keine Antwort`() = runBlocking {
@@ -49,7 +51,7 @@ class DiaryTest {
     @Test fun `ein selbst gewaehltes Thema gilt sofort`() = runBlocking {
         val id = dao.insert(DiaryEntry(at = ms(28, 19), happened = "Beispiel"))
         dao.answer(id, "Alleinsein", true)
-        assertEquals(listOf("Alleinsein"), dao.history(0, zone).themes.map { it.label })
+        assertEquals(listOf("Alleinsein"), history().themes.map { it.label })
     }
 
     @Test fun `beim Loeschen eines Eintrags gehen seine Themen mit`() = runBlocking {
@@ -67,7 +69,7 @@ class DiaryTest {
         val card = dao.evenings().first().single()
         assertEquals(3, card.urge)
         assertNull(EveningCard(1).urge)
-        assertEquals(mapOf(day to Sleep.LONG), dao.history(0, zone).nights)
+        assertEquals(mapOf(day to Sleep.LONG), history().nights)
     }
 
     @Test fun `Verlauf enthaelt Stress mit Ausloesern und nur vollstaendig gemessene Skills`() = runBlocking {
@@ -75,7 +77,7 @@ class DiaryTest {
         dao.insert(SkillRun(skillId = "stop", checkInId = 1, startedAt = ms(28, 11), before = 8, after = 5, completed = true))
         dao.insert(SkillRun(skillId = "bewegen", checkInId = 1, startedAt = ms(28, 12), before = 8, after = null, completed = true))
         dao.insert(SkillRun(skillId = "muskeln", checkInId = 1, startedAt = ms(28, 13), before = 8, after = 7, completed = false))
-        val h = dao.history(0, zone)
+        val h = history()
         assertEquals(listOf("Streit", "Zeitdruck"), h.stress.single().triggers)
         assertEquals(1, h.stress.single().mood)
         assertEquals(listOf(RunPoint(LocalDateTime.of(2026, 12, 28, 11, 0), Outcome("stop", 8, 5))), h.runs)

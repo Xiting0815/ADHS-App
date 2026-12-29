@@ -16,10 +16,16 @@ import de.stressapp.R
 /** Auf dem Sperrbildschirm steht nur neutraler Text, nie Stress, Stimmung oder ein Skill. */
 object Notifications {
     const val EXTRA_RUN = "run"
+    const val EXTRA_EVENING = "abend"
+    const val EXTRA_WEEK = "woche"
     private const val CHANNEL_ASK = "abfrage"
     private const val CHANNEL_FOLLOW_UP = "nachfrage"
+    private const val CHANNEL_REVIEW = "rueckblick"
     private const val ID_ASK = 1
     private const val ID_FOLLOW_UP = 2
+    private const val ID_EVENING = 3
+    private const val ID_REVIEW = 4
+    private const val HOUR_MS = 60 * 60_000L
 
     fun createChannels(context: Context) = manager(context).createNotificationChannels(
         listOf(
@@ -27,6 +33,8 @@ object Notifications {
                 .apply { description = "Fragt zu festen Zeiten zwischen 8 und 18 Uhr." },
             NotificationChannel(CHANNEL_FOLLOW_UP, "Nachfrage nach einer Übung", NotificationManager.IMPORTANCE_DEFAULT)
                 .apply { description = "Fragt zehn Minuten nach einer Übung noch einmal." },
+            NotificationChannel(CHANNEL_REVIEW, "Abendkarte und Wochenrückblick", NotificationManager.IMPORTANCE_DEFAULT)
+                .apply { description = "Meldet sich abends um 19:30 Uhr und sonntags um 18 Uhr." },
         ),
     )
 
@@ -35,30 +43,43 @@ object Notifications {
 
     /** @param timeoutMs danach verschwindet die Frage von selbst, damit sich nichts anstaut */
     fun ask(context: Context, timeoutMs: Long, canSnooze: Boolean) {
-        val builder = base(context, CHANNEL_ASK, null).setTimeoutAfter(timeoutMs)
+        val builder = base(context, CHANNEL_ASK, open(context, 0)).setTimeoutAfter(timeoutMs)
         if (canSnooze) builder.addAction(0, "In 30 Minuten", AlarmReceiver.pending(context, AlarmReceiver.SNOOZE))
         builder.addAction(0, "Überspringen", AlarmReceiver.pending(context, AlarmReceiver.SKIP))
         post(context, ID_ASK, builder.build())
     }
 
     fun followUp(context: Context, runId: Long) =
-        post(context, ID_FOLLOW_UP, base(context, CHANNEL_FOLLOW_UP, runId).setTimeoutAfter(3 * 60 * 60_000L).build())
+        post(context, ID_FOLLOW_UP, base(context, CHANNEL_FOLLOW_UP, open(context, 1) { putExtra(EXTRA_RUN, runId) }).setTimeoutAfter(3 * HOUR_MS).build())
+
+    fun evening(context: Context) =
+        post(context, ID_EVENING, base(context, CHANNEL_REVIEW, open(context, 2) { putExtra(EXTRA_EVENING, true) }).setTimeoutAfter(3 * HOUR_MS).build())
+
+    fun review(context: Context) = post(
+        context, ID_REVIEW,
+        base(context, CHANNEL_REVIEW, open(context, 3) { putExtra(EXTRA_WEEK, true) }).setContentTitle("Dein Rückblick ist da").setContentText("Tippen zum Ansehen").setTimeoutAfter(24 * HOUR_MS).build(),
+    )
+
+    /** Ist die App offen, steht dort alles, was gerade ansteht. */
+    fun cancelQuestions(context: Context) = listOf(ID_ASK, ID_EVENING, ID_REVIEW).forEach(manager(context)::cancel)
 
     fun cancelAsk(context: Context) = manager(context).cancel(ID_ASK)
     fun cancelFollowUp(context: Context) = manager(context).cancel(ID_FOLLOW_UP)
 
-    private fun base(context: Context, channel: String, runId: Long?): NotificationCompat.Builder {
-        val open = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        if (runId != null) open.putExtra(EXTRA_RUN, runId)
-        return NotificationCompat.Builder(context, channel)
+    /** @param code je Ziel eine eigene Zahl, sonst überschreibt Android die Ziele gegenseitig */
+    private fun open(context: Context, code: Int, extra: Intent.() -> Unit = {}): PendingIntent = PendingIntent.getActivity(
+        context, code, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).apply(extra), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    private fun base(context: Context, channel: String, open: PendingIntent) =
+        NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Kurze Frage an dich")
             .setContentText("Tippen zum Antworten")
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
-            .setContentIntent(PendingIntent.getActivity(context, if (runId == null) 0 else 1, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
-    }
+            .setContentIntent(open)
 
     private fun post(context: Context, id: Int, notification: Notification) {
         if (allowed(context)) manager(context).notify(id, notification)

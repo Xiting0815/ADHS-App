@@ -17,7 +17,7 @@ import de.stressapp.ui.StressTheme
 class MainActivity : ComponentActivity() {
     private val vm by viewModels<AppViewModel> {
         val app = application as StressApp
-        viewModelFactory { initializer { AppViewModel(app.db.dao(), app.alarms, app.clock) } }
+        viewModelFactory { initializer { AppViewModel(app.db.dao(), app.alarms, app.clock, app.reader) } }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -37,12 +37,17 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         vm.refresh()
-        Notifications.cancelAsk(this)
+        Notifications.cancelQuestions(this)
     }
 
     private fun handle(intent: Intent) {
-        val run = intent.getLongExtra(Notifications.EXTRA_RUN, 0)
         // Eine laufende Übung wird nicht unterbrochen.
-        if (run != 0L && vm.screen.value !is Screen.Player) vm.openAfter(run)
+        if (vm.screen.value is Screen.Player) return
+        val run = intent.getLongExtra(Notifications.EXTRA_RUN, 0)
+        when {
+            run != 0L -> vm.openAfter(run)
+            intent.hasExtra(Notifications.EXTRA_EVENING) -> vm.openEvening()
+            intent.hasExtra(Notifications.EXTRA_WEEK) -> vm.openWeek()
+        }
     }
 }
