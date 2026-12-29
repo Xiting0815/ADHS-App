@@ -54,6 +54,14 @@ class SmokeTest {
         if (compose.onAllNodesWithContentDescription("Stress 2 von 10, ruhig").fetchSemanticsNodes().isEmpty()) tap("Stress eintragen")
         compose.waitUntilAtLeastOneExists(hasContentDescription("Stress 2 von 10, ruhig"), WAIT)
         compose.onNodeWithContentDescription("Stress 2 von 10, ruhig").performScrollTo().performClick()
+        for (n in 1..6) {
+            compose.waitUntilAtLeastOneExists(hasText("Frage $n von 6"), WAIT)
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription(if (n == 1) "etwas" else "gar nicht").performScrollTo().performClick()
+        }
+        // Je nach Uhrzeit kommt noch die Frage nach Schlaf, Essen oder Schmerzen.
+        compose.waitUntil(WAIT) { listOf("Stimmung gut", "Ja", "unter 6 Stunden").any { compose.onAllNodesWithContentDescription(it).fetchSemanticsNodes().isNotEmpty() } }
+        if (compose.onAllNodesWithContentDescription("Stimmung gut").fetchSemanticsNodes().isEmpty()) tap("Überspringen")
         compose.waitUntilAtLeastOneExists(hasContentDescription("Stimmung gut"), WAIT)
         compose.onNodeWithContentDescription("Stimmung gut").performScrollTo().performClick()
         tap("Fertig")
@@ -81,6 +89,16 @@ class SmokeTest {
         compose.waitUntilAtLeastOneExists(hasText("Skillskette und Person"), WAIT)
         compose.onNodeWithContentDescription("Zurück").performClick()
         tap("Skills")
+        tap("Skill-Box packen")
+        tap("Igelball")
+        tap("In der Tasche")
+        tap("Ausprobiert, tut gut")
+        compose.waitUntilAtLeastOneExists(hasText("Ausprobiert. Ob es dir", substring = true), WAIT)
+        repeat(2) {
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription("Zurück").performClick()
+        }
+        compose.waitUntilAtLeastOneExists(hasText("Igelball aus der Skill-Box"), WAIT)
         tap("STOP")
         tap("Üben, 1 Minute")
         compose.waitUntilAtLeastOneExists(hasText("Stehen bleiben"), WAIT)
@@ -97,7 +115,7 @@ class SmokeTest {
         val written = runBlocking { second.dao().diarySince(0).first() }
         second.close()
         assertEquals(listOf("Streit mit einem Freund"), written.map { it.happened })
-        assertEquals(listOf(2 to 3), entries.map { it.stress to it.mood })
+        assertEquals(listOf(Triple(2, 1, 3)), entries.map { Triple(it.stress, it.level, it.mood) })
     }
 
     @Test fun benachrichtigungKommtUndLaesstSichUeberspringen() {

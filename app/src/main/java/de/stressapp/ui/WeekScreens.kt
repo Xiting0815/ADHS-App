@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import de.stressapp.data.DiaryItem
+import de.stressapp.data.value
 import de.stressapp.domain.DayReview
 import de.stressapp.domain.Helped
 import de.stressapp.domain.MOOD_WORDS
@@ -75,7 +76,7 @@ fun WeekScreen(state: UiState, vm: AppViewModel, scroll: ScrollState) = TabFrame
     }
     if (review.mean != null) {
         Days(review, state, vm)
-        HelpedList(review.helped)
+        HelpedList(review.helped, state)
     }
     review.pattern?.let { pattern ->
         InfoCard(accent = true) {
@@ -84,6 +85,7 @@ fun WeekScreen(state: UiState, vm: AppViewModel, scroll: ScrollState) = TabFrame
             MainButton("Einträge dazu ansehen", { vm.open(Screen.PatternView(pattern)) })
         }
     }
+    if (state.weeksBack == 0) state.gap?.let { GapOffer(it, vm) }
     if (state.weeksBack == 0) InfoCard {
         val skill = SkillCatalog[review.next.skillId]
         SubHeading("Vorschlag für diese Woche")
@@ -158,13 +160,13 @@ private fun DayBarColumn(date: LocalDate, day: DayReview?, selected: Boolean, to
 private fun Modifier.clearDescription(text: String) = semantics(mergeDescendants = true) { contentDescription = text }
 
 @Composable
-private fun HelpedList(helped: List<Helped>) = Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+private fun HelpedList(helped: List<Helped>, state: UiState) = Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
     SubHeading("Das hat geholfen")
     if (helped.isEmpty()) return@Column Body("In dieser Woche hat die App noch nach keinem Skill einen niedrigeren Stress gemessen.", muted = true)
     val most = maxOf(3.0, helped.first().meanDrop)
     helped.forEach { h ->
         Column(Modifier.semantics(mergeDescendants = true) {}, Arrangement.spacedBy(4.dp)) {
-            Text(SkillCatalog[h.skillId].name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+            Text(state.name(h.skillId), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
             Box(Modifier.fillMaxWidth().height(10.dp).background(MaterialTheme.colorScheme.surfaceContainer, CircleShape).clearAndSetSemantics {}) {
                 Box(Modifier.fillMaxWidth((h.meanDrop / most).toFloat()).fillMaxHeight().background(LocalPalette.current.bar, CircleShape))
             }
@@ -187,7 +189,7 @@ fun PatternScreen(s: Screen.PatternView, state: UiState, vm: AppViewModel) {
             SubHeading("Diese Einträge stecken dahinter")
             p.evidence.sortedDescending().take(SHOWN).forEach { at ->
                 val ms = at.atZone(state.now.zone).toInstant().toEpochMilli()
-                val stress = state.checkIns.firstOrNull { it.at == ms }?.stress
+                val stress = state.checkIns.firstOrNull { it.at == ms }?.value
                 val entry = state.diary.filterIsInstance<DiaryItem.Entry>().firstOrNull { it.at == ms }
                 Column(Modifier.padding(vertical = 10.dp), Arrangement.spacedBy(6.dp)) {
                     Text("${state.dayName(at.toLocalDate())}, ${at.hour} Uhr", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)

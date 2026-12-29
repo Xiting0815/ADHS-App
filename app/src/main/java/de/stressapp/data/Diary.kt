@@ -1,11 +1,20 @@
 package de.stressapp.data
 
+import de.stressapp.domain.BoxCatalog
 import de.stressapp.domain.History
 import de.stressapp.domain.Outcome
+import de.stressapp.domain.Packed
+import de.stressapp.domain.Place
 import de.stressapp.domain.RunPoint
+import de.stressapp.domain.Sense
 import de.stressapp.domain.Sleep
+import de.stressapp.domain.Strength
 import de.stressapp.domain.StressPoint
+import de.stressapp.domain.Survey
+import de.stressapp.domain.SurveyStats
+import de.stressapp.domain.Thing
 import de.stressapp.domain.TopicPoint
+import de.stressapp.domain.noStress
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -13,18 +22,28 @@ import java.time.ZoneId
 
 fun CheckIn.triggerList(): List<String> = triggers.split(",").filter(String::isNotEmpty)
 
+/** Was gilt: das Level, die eigene Zahl nur ohne Level oder nach ausdrücklicher Wahl. */
+val CheckIn.value: Int get() = if (ownCounts) stress else level ?: stress
+
+/** Sport und Vorfreude bleiben im Tag sichtbar, zählen aber nicht als Stress. */
+val CheckIn.counts: Boolean get() = !noStress(triggerList())
+
 /** Vorher und nachher, nur bei zu Ende geführten Skills mit beiden Werten. */
 fun SkillRun.outcome(): Outcome? =
     if (completed && before != null && after != null) Outcome(skillId, before, after) else null
 
 /** Alles, was Muster und Wochenrückblick brauchen. */
-fun historyOf(checkIns: List<CheckIn>, runs: List<SkillRun>, entries: List<DiaryEntry>, themes: List<EntryTheme>, evenings: List<EveningCard>, zone: ZoneId): History {
+fun historyOf(checkIns: List<CheckIn>, runs: List<SkillRun>, entries: List<DiaryEntry>, themes: List<EntryTheme>, evenings: List<EveningCard>, notes: List<DayNote>, zone: ZoneId): History {
     fun local(ms: Long): LocalDateTime = Instant.ofEpochMilli(ms).atZone(zone).toLocalDateTime()
     val byId = entries.associateBy { it.id }
     return History(
-        stress = checkIns.map { StressPoint(local(it.at), it.stress, it.triggerList(), it.mood) },
+        stress = checkIns.filter { it.counts }.map { StressPoint(local(it.at), it.value, it.triggerList(), it.mood, computed = it.level != null && !it.ownCounts) },
         themes = themes.filter { it.confirmed == true }.mapNotNull { t -> byId[t.entryId]?.let { TopicPoint(local(it.at), t.label) } }.sortedBy { it.at },
-        nights = evenings.mapNotNull { c -> Sleep.entries.firstOrNull { it.name == c.sleep }?.let { LocalDate.ofEpochDay(c.day) to it } }.toMap(),
+        // Die Abendkarte kennt die Antwort vom Morgen schon, wer sie dort ändert, meint die Änderung.
+        nights = (notes.map { it.day to it.sleep } + evenings.map { it.day to it.sleep })
+            .mapNotNull { (day, sleep) -> Sleep.entries.firstOrNull { it.name == sleep }?.let { LocalDate.ofEpochDay(day) to it } }.toMap(),
+        hungry = notes.mapNotNull { n -> n.hungry?.let { LocalDate.ofEpochDay(n.day) to it } }.toMap(),
+        pain = notes.mapNotNull { n -> n.pain?.let { LocalDate.ofEpochDay(n.day) to it } }.toMap(),
         runs = runs.mapNotNull { r -> r.outcome()?.let { RunPoint(local(r.startedAt), it) } },
         practiced = runs.filter { it.completed }.map { it.skillId }.toSet(),
     )
@@ -35,11 +54,18 @@ private const val OFFER_MS = 48 * 3_600_000L
 
 /** Der Eintrag, zu dem die App jetzt eine Verhaltensanalyse anbietet: die letzte Spitze, sobald sie vorbei ist. */
 fun analysisDue(checkIns: List<CheckIn>, analyses: List<ChainAnalysis>, now: Long): CheckIn? {
-    val sorted = checkIns.sortedBy { it.at }
-    if (sorted.isEmpty() || sorted.last().stress >= PEAK) return null
-    val peak = sorted.dropLastWhile { it.stress < PEAK }.takeLastWhile { it.stress >= PEAK }.maxByOrNull { it.stress } ?: return null
+    val sorted = checkIns.filter { it.counts }.sortedBy { it.at }
+    if (sorted.isEmpty() || sorted.last().value >= PEAK) return null
+    val peak = sorted.dropLastWhile { it.value < PEAK }.takeLastWhile { it.value >= PEAK }.maxByOrNull { it.value } ?: return null
     return peak.takeIf { now - it.at <= OFFER_MS && analyses.none { a -> a.checkInId == it.id } }
 }
+
+/** Null, wenn der Gegenstand unbekannt ist. */
+fun BoxItem.thing(): Thing? = BoxCatalog[id] ?: Sense.entries.firstOrNull { it.name == sense }?.let { s ->
+    Thing.own(id, name, s, Strength.entries.firstOrNull { it.name == strength } ?: Strength.FROM_4)
+}
+
+fun BoxItem.packed(): Packed? = Place.entries.firstOrNull { it.name == place }?.let { p -> thing()?.let { Packed(it, p, tried) } }
 
 /** Eine Zeile im Tagebuch. */
 sealed interface DiaryItem {
@@ -65,7 +91,7 @@ fun diaryItems(entries: List<DiaryEntry>, themes: List<EntryTheme>, analyses: Li
     val byEntry = themes.groupBy { it.entryId }
     val byId = checkIns.associateBy { it.id }
     return (
-        entries.map { e -> DiaryItem.Entry(e, checkIns.lastOrNull { it.at in e.at - NEAR_MS..e.at }?.stress, byEntry[e.id].orEmpty()) } +
+        entries.map { e -> DiaryItem.Entry(e, checkIns.lastOrNull { it.at in e.at - NEAR_MS..e.at }?.value, byEntry[e.id].orEmpty()) } +
             analyses.mapNotNull { a -> byId[a.checkInId]?.let { DiaryItem.Analysis(a, it) } } +
             evenings.map { DiaryItem.Evening(it, LocalDate.ofEpochDay(it.day).atTime(19, 30).atZone(zone).toInstant().toEpochMilli()) }
         ).sortedByDescending { it.at }
@@ -89,4 +115,19 @@ fun splitAnswer(answer: String, options: List<String>): Pair<List<String>, Strin
     val parts = answer.split(", ")
     val tapped = parts.takeWhile { it in options }
     return tapped to parts.drop(tapped.size).joinToString(", ")
+}
+
+/** Null, solange noch keine Frage beantwortet ist. */
+fun surveyStats(checkIns: List<CheckIn>): SurveyStats? {
+    val asked = checkIns.filter { it.answers.isNotEmpty() }.map { it to Survey.parse(it.answers) }
+    if (asked.isEmpty()) return null
+    val all = asked.flatMap { it.second }
+    return SurveyStats(
+        count = asked.size,
+        // Wer mittendrin weggeht, verfälscht den Schnitt, der mittlere Wert bleibt brauchbar.
+        seconds = asked.mapNotNull { it.first.tookMs }.sorted().let { t -> t.getOrNull(t.size / 2)?.let { (it / 1000).toInt() } },
+        skipped = all.count { it == null } / all.size.toDouble(),
+        higher = asked.mapNotNull { (c, _) -> c.level?.minus(c.stress) }.takeIf { it.isNotEmpty() }?.average(),
+        versions = asked.groupBy { it.first.version ?: 0 }.mapValues { (_, a) -> a.flatMap { it.second.filterNotNull() } }.filterValues { it.isNotEmpty() }.mapValues { it.value.average() }.toSortedMap(),
+    )
 }

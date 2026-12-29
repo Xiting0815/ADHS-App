@@ -6,8 +6,10 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import de.stressapp.data.AppDao
+import de.stressapp.data.BoxItem
 import de.stressapp.data.ChainAnalysis
 import de.stressapp.data.CheckIn
+import de.stressapp.data.DayNote
 import de.stressapp.data.DiaryEntry
 import de.stressapp.data.DiaryItem
 import de.stressapp.data.EntryTheme
@@ -18,22 +20,45 @@ import de.stressapp.data.Settings
 import de.stressapp.data.SkillRun
 import de.stressapp.data.analysisDue
 import de.stressapp.data.answers
+import de.stressapp.data.counts
 import de.stressapp.data.diaryItems
 import de.stressapp.data.historyOf
 import de.stressapp.data.outcome
+import de.stressapp.data.packed
+import de.stressapp.data.surveyStats
+import de.stressapp.data.thing
 import de.stressapp.data.triggerList
+import de.stressapp.data.value
 import de.stressapp.data.with
+import de.stressapp.domain.Area
 import de.stressapp.domain.Band
+import de.stressapp.domain.BoxCatalog
 import de.stressapp.domain.DayBar
+import de.stressapp.domain.Kind
+import de.stressapp.domain.LevelGap
+import de.stressapp.domain.LevelPoint
 import de.stressapp.domain.Outcome
+import de.stressapp.domain.Packed
+import de.stressapp.domain.Place
 import de.stressapp.domain.Playback
+import de.stressapp.domain.Reason
 import de.stressapp.domain.ReminderPlan
+import de.stressapp.domain.Sense
 import de.stressapp.domain.SkillCatalog
+import de.stressapp.domain.Strength
+import de.stressapp.domain.Survey
+import de.stressapp.domain.SurveyStats
+import de.stressapp.domain.Thing
+import de.stressapp.domain.Vulnerable
 import de.stressapp.domain.WeekReview
 import de.stressapp.domain.dayBars
+import de.stressapp.domain.isThing
+import de.stressapp.domain.levelGap
 import de.stressapp.domain.missedReminders
 import de.stressapp.domain.nextInChain
+import de.stressapp.domain.pick
 import de.stressapp.domain.suggest
+import de.stressapp.domain.suggestFor
 import de.stressapp.domain.weekReview
 import de.stressapp.llm.EntryReader
 import de.stressapp.llm.Reading
@@ -86,7 +111,20 @@ data class UiState(
     val weeksBack: Int = 0,
     val hasEarlierWeek: Boolean = false,
     val hasEntries: Boolean = false,
+    /** Alle Gegenstände, die je in der Box waren, auch für alte Durchgänge */
+    val things: Map<String, Thing> = emptyMap(),
+    val box: List<Packed> = emptyList(),
+    /** Das Level weicht seit zwei Wochen regelmäßig von der eigenen Zahl ab */
+    val gap: LevelGap? = null,
+    val surveys: SurveyStats? = null,
 ) {
+    fun name(id: String): String = if (id == BoxCatalog.CHAIN_ID) "Etwas aus der Skill-Box" else things[id]?.name ?: SkillCatalog[id].name
+
+    /** Der Gegenstand, den die Skillskette jetzt nennen würde. */
+    val chainThing: Packed? get() = pick(box, outcomes, Band.HIGH)
+
+    val numberOnly get() = settings.numberOnlyOn == now.toLocalDate()
+
     val pausedToday get() = settings.pausedOn == now.toLocalDate()
 
     /** Die Abfrage, die gerade dran ist, zum Beispiel 14 um 15:20 Uhr. */
@@ -104,6 +142,7 @@ data class Message(val text: String, val undo: Boolean = false)
 
 private data class Stored(val checkIns: List<CheckIn>, val runs: List<SkillRun>, val settings: Settings, val reminders: List<Reminder>)
 private data class Written(val entries: List<DiaryEntry>, val themes: List<EntryTheme>, val evenings: List<EveningCard>, val analyses: List<ChainAnalysis>)
+private data class Around(val notes: List<DayNote>, val box: List<BoxItem>, val weeksBack: Int)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private val clock: Clock, private val reader: EntryReader) : ViewModel() {
@@ -135,6 +174,12 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
     var analysis by mutableStateOf(ChainAnalysis(0, 0))
         private set
 
+    /** Die Antworten der laufenden Abfrage. Gespeichert wird nach jedem Tipp. */
+    var survey by mutableStateOf(Survey(0))
+        private set
+    private var surveyStart = 0L
+    private var skippedNote: Pair<Long, Vulnerable>? = null
+
     private val weeksBack = MutableStateFlow(0)
     private var undo: (suspend () -> Unit)? = null
     private var draftSave: Job? = null
@@ -143,12 +188,14 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
         combine(
             combine(dao.checkInsSince(0), dao.runs(), dao.settings(), dao.remindersSince(t.minusDays(1).toInstant().toEpochMilli())) { c, r, s, m -> Stored(c, r, Settings.from(s), m) },
             combine(dao.diarySince(0), dao.themes(), dao.evenings(), dao.analyses(), ::Written),
-            weeksBack,
-        ) { stored, written, back -> uiState(t, stored, written, back) }
+            combine(dao.dayNotes(), dao.boxItems(), weeksBack, ::Around),
+        ) { stored, written, around -> uiState(t, stored, written, around) }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, UiState(now.value))
 
-    private fun uiState(t: ZonedDateTime, stored: Stored, written: Written, back: Int): UiState {
+    private fun uiState(t: ZonedDateTime, stored: Stored, written: Written, around: Around): UiState {
         val (checkIns, runs, settings, reminders) = stored
+        val back = around.weeksBack
+        val things = around.box.mapNotNull { it.thing() }.associateBy { it.id }
         val nowMs = t.toInstant().toEpochMilli()
         val today = t.toLocalDate()
         val yesterday = today.minusDays(1).atStartOfDay(t.zone).toInstant().toEpochMilli()
@@ -159,7 +206,7 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
         return UiState(
             now = t,
             settings = settings,
-            bars = dayBars(settings.plan.hours, checkIns.map { local(it.at) to it.stress }.filter { it.first.toLocalDate() == today }.map { it.first.toLocalTime() to it.second }),
+            bars = dayBars(settings.plan.hours, checkIns.map { local(it.at) to it.value }.filter { it.first.toLocalDate() == today }.map { it.first.toLocalTime() to it.second }),
             recentCheckIns = checkIns.filter { it.at >= yesterday },
             checkIns = checkIns,
             outcomes = done.mapNotNull { r -> r.outcome() },
@@ -169,15 +216,24 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
             diary = diaryItems(written.entries, written.themes, written.analyses, written.evenings, checkIns, t.zone),
             eveningDone = written.evenings.any { it.day == today.toEpochDay() },
             peak = analysisDue(checkIns + calmAfter, written.analyses, nowMs),
-            usedToday = done.filter { local(it.startedAt).toLocalDate() == today }.map { SkillCatalog[it.skillId].name }.distinct(),
-            week = weekReview(historyOf(checkIns, runs, written.entries, written.themes, written.evenings, t.zone), if (back == 0) today else monday.plusDays(6), settings.muted),
+            usedToday = done.filter { local(it.startedAt).toLocalDate() == today }.map { things[it.skillId]?.name ?: SkillCatalog[it.skillId].name }.distinct(),
+            week = weekReview(historyOf(checkIns, runs, written.entries, written.themes, written.evenings, around.notes, t.zone), if (back == 0) today else monday.plusDays(6), settings.muted),
             weeksBack = back,
             hasEarlierWeek = checkIns.firstOrNull()?.let { local(it.at).toLocalDate() < monday } == true,
             hasEntries = checkIns.isNotEmpty(),
+            things = things,
+            box = around.box.mapNotNull { it.packed() },
+            gap = levelGap(
+                checkIns.filter { it.counts }.mapNotNull { c -> c.level?.let { LevelPoint(local(c.at).toLocalDate(), c.stress, it) } }
+                    .filter { p -> settings.levelSince?.let { p.day >= it } ?: true },
+                today,
+            ),
+            surveys = surveyStats(checkIns),
         )
     }
 
-    private data class ChainSession(val checkInId: Long?, val chain: List<String>, val done: List<String>, val stress: Int, val helped: Boolean = true, val manual: Boolean = false)
+    /** @param stress was gerade gilt, @param before eigene Zahl, nur sie wird vorher und nachher verglichen */
+    private data class ChainSession(val checkInId: Long?, val chain: List<String>, val done: List<String>, val stress: Int, val before: Int, val helped: Boolean = true, val manual: Boolean = false)
     private data class Start(val skillId: String, val checkInId: Long?, val before: Int?, val chain: Boolean)
 
     private var session: ChainSession? = null
@@ -222,6 +278,10 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
         is Screen.Write if s.page > 0 -> show(Screen.Write(s.page - 1))
         is Screen.Evening if s.page > 0 -> show(Screen.Evening(eveningPage(s.page, -1)))
         is Screen.Analysis if s.page > 0 -> show(Screen.Analysis(s.page - 1))
+        is Screen.Question -> show(if (s.index > 0) s.copy(index = s.index - 1) else Screen.ChangeStress(s.checkInId))
+        is Screen.Compare if survey.answers.isNotEmpty() -> show(Screen.Question(s.checkInId, survey.answers.lastIndex))
+        is Screen.Note if survey.answers.isNotEmpty() -> show(Screen.Question(s.checkInId, survey.answers.lastIndex))
+        is Screen.Reasons if survey.answers.isNotEmpty() -> show(Screen.Question(s.checkInId, survey.answers.lastIndex))
         else -> close()
     }
 
@@ -233,7 +293,7 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
                 return finishPlayer(completed = false)
             }
             is Screen.Write -> if (draft.any(String::isNotBlank)) say("Gemerkt. Du kannst später weiterschreiben.")
-            is Screen.Mood, is Screen.Suggest -> say("Gespeichert")
+            is Screen.Question, is Screen.Compare, is Screen.Note, is Screen.Reasons, is Screen.Mood, is Screen.Suggest -> say("Gespeichert")
             else -> Unit
         }
         leaveFlow()
@@ -268,28 +328,33 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
 
     /** Neuer Eintrag, oder die Korrektur des letzten, wenn „Zahl ändern“ offen ist. */
     fun enterStress(stress: Int) = act {
-        val change = screen.value as? Screen.ChangeStress
-        val old = change?.let { dao.checkIn(it.checkInId) }
-        val today = startOfToday()
-        val already = dao.suggestionsSince(today) - (if (old?.suggested == true) 1 else 0)
-        val band = Band.of(stress)
-        val suggested = band == Band.MID && already < MAX_SUGGESTIONS
+        val old = (screen.value as? Screen.ChangeStress)?.let { dao.checkIn(it.checkInId) }
+        val settings = settings()
+        val high = Band.of(stress) == Band.HIGH
+        val now = ZonedDateTime.now(clock)
+        // Ab 7 geht es ohne Umweg zu den Skills. Antworten zu einer falschen Zahl gelten dann nicht mehr.
+        survey = Survey(old?.version ?: Survey.versionFor(now.toLocalDate(), now.hour), if (old == null || high) emptyList() else Survey.parse(old.answers), settings.levelShift)
         val id = if (old != null) {
-            dao.update(old.copy(stress = stress, suggested = suggested))
+            dao.update(old.copy(stress = stress, suggested = false, ownCounts = false, level = survey.level, answers = survey.text))
             old.id
         } else {
-            dao.insert(CheckIn(at = clock.millis(), stress = stress, suggested = suggested))
+            dao.insert(CheckIn(at = clock.millis(), stress = stress))
         }
+        surveyStart = clock.millis()
         refresh()
         when {
-            band == Band.HIGH -> startChain(id, stress)
-            suggested -> show(Screen.Suggest(id, stress, suggest(SkillCatalog.calm, outcomes())))
-            else -> show(Screen.Mood(id, stress))
+            high -> startChain(id, stress, stress)
+            survey.done -> weigh(id)
+            settings.numberOnlyOn == now.toLocalDate() -> conclude(id)
+            else -> show(Screen.Question(id, survey.answers.size))
         }
     }
 
     fun changeStress() {
         val id = when (val s = screen.value) {
+            is Screen.Question -> s.checkInId
+            is Screen.Compare -> s.checkInId
+            is Screen.Reasons -> s.checkInId
             is Screen.Mood -> s.checkInId
             is Screen.Suggest -> s.checkInId
             is Screen.Chain -> session?.checkInId
@@ -297,6 +362,115 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
         } ?: return
         show(Screen.ChangeStress(id))
     }
+
+    /**
+     * @param index Frage, zu der der Tipp gehört. Ein zweiter Tipp auf den ausblendenden Bildschirm zählt nicht für die nächste.
+     * @param answer 0 bis 4, null für „Weiß ich nicht“
+     */
+    fun answerQuestion(index: Int, answer: Int?) = act {
+        val s = (screen.value as? Screen.Question)?.takeIf { it.index == index } ?: return@act
+        survey = survey.copy(answers = survey.answers.take(index) + answer + survey.answers.drop(index + 1))
+        val checkIn = dao.checkIn(s.checkInId) ?: return@act goHome()
+        dao.update(checkIn.copy(level = survey.level, answers = survey.text, version = survey.version, ownCounts = false, tookMs = if (survey.done) checkIn.tookMs ?: (clock.millis() - surveyStart) else null))
+        if (survey.done) weigh(s.checkInId) else show(s.copy(index = index + 1))
+    }
+
+    /** Heute keine Fragen mehr, nur noch die Zahl. */
+    fun numberOnlyToday() = act {
+        val s = screen.value as? Screen.Question ?: return@act
+        saveSettings { it.copy(numberOnlyOn = ZonedDateTime.now(clock).toLocalDate()) }
+        survey = survey.copy(answers = emptyList())
+        dao.checkIn(s.checkInId)?.let { dao.update(it.copy(level = null, answers = "")) }
+        conclude(s.checkInId)
+        say("Heute fragt die App nur noch nach der Zahl.") { saveSettings { it.copy(numberOnlyOn = null) } }
+    }
+
+    fun askAllAgain() = edit { it.copy(numberOnlyOn = null) }
+
+    /** Liegen Zahl und Level weit auseinander, entscheidet der Mensch. */
+    private suspend fun weigh(id: Long) {
+        val own = dao.checkIn(id)?.stress ?: return goHome()
+        if (survey.differsFrom(own)) show(Screen.Compare(id, own, survey.level!!)) else respond(id)
+    }
+
+    fun choose(own: Boolean) = act {
+        val s = screen.value as? Screen.Compare ?: return@act
+        dao.checkIn(s.checkInId)?.let { dao.update(it.copy(ownCounts = own)) }
+        respond(s.checkInId)
+    }
+
+    /** Hohes Level zur Skillskette, starker Drang oder Abstand zum passenden Skill, sonst weiter fragen. */
+    private suspend fun respond(id: Long) {
+        val checkIn = dao.checkIn(id) ?: return goHome()
+        val urgent = survey.urgent
+        when {
+            Band.of(checkIn.value) == Band.HIGH -> startChain(id, checkIn.value, checkIn.stress, urgent?.skillId)
+            urgent != null -> offer(
+                checkIn, listOf(urgent.skillId),
+                if (urgent == Area.URGE) "Der Drang ist gerade stark. Verschaff dir zuerst eine kurze Pause." else "Das bringt dich zuerst wieder näher an den Moment.",
+            )
+            else -> askNote(id)
+        }
+    }
+
+    private suspend fun askNote(id: Long) {
+        val now = ZonedDateTime.now(clock)
+        val day = now.toLocalDate().toEpochDay()
+        val note = dao.dayNote(day)
+        val kind = Vulnerable.at(now.hour)?.takeIf { it != skippedNote?.takeIf { s -> s.first == day }?.second }
+        val known = when (kind) { Vulnerable.SLEEP -> note?.sleep ?: dao.evening(day)?.sleep; Vulnerable.FOOD -> note?.hungry; Vulnerable.PAIN -> note?.pain; null -> true }
+        if (kind != null && known == null) show(Screen.Note(id, kind)) else askReason(id)
+    }
+
+    fun answerNote(change: ((DayNote) -> DayNote)?) = act {
+        val s = screen.value as? Screen.Note ?: return@act
+        val day = ZonedDateTime.now(clock).toLocalDate().toEpochDay()
+        if (change == null) skippedNote = day to s.kind else dao.upsert(change(dao.dayNote(day) ?: DayNote(day)))
+        askReason(s.checkInId)
+    }
+
+    private suspend fun askReason(id: Long) {
+        val checkIn = dao.checkIn(id) ?: return goHome()
+        if (Band.of(checkIn.value) == Band.MID) show(Screen.Reasons(id, checkIn.value, checkIn.computed)) else conclude(id)
+    }
+
+    /** @param known false für „Weiß ich nicht“ */
+    fun finishReasons(known: Boolean) = act {
+        val s = screen.value as? Screen.Reasons ?: return@act
+        if (!known) edits.withLock { dao.checkIn(s.checkInId)?.let { dao.update(it.copy(triggers = "")) } }
+        conclude(s.checkInId)
+    }
+
+    /** Schlägt eine Übung vor oder fragt nach der Stimmung. */
+    private suspend fun conclude(id: Long) {
+        val checkIn = edits.withLock { dao.checkIn(id) } ?: return goHome()
+        val reasons = Reason.of(checkIn.triggerList())
+        val band = Band.of(checkIn.value)
+        when {
+            checkIn.counts && band == Band.MID && dao.suggestionsSince(startOfToday()) < MAX_SUGGESTIONS -> {
+                val tip = reasons.firstNotNullOfOrNull { it.tip }
+                val cause = reasons.firstOrNull { it.skillIds.isNotEmpty() }
+                val area = survey.strongest.takeIf { cause == null }
+                offer(checkIn, cause?.let { reasons.flatMap(Reason::skillIds) } ?: listOfNotNull(area?.skillId), when {
+                    cause != null -> listOfNotNull("Passt zu „${cause.label}“.", tip).joinToString(" ")
+                    area != null -> "Am stärksten war „${area.label}“. Dazu passt das hier."
+                    else -> null
+                })
+            }
+            band == Band.LOW && survey.extreme != null -> offer(checkIn, listOf(survey.extreme!!.skillId), "Insgesamt ist es ruhig, aber „${survey.extreme!!.label}“ war sehr stark.")
+            else -> show(Screen.Mood(id, checkIn.value, checkIn.computed))
+        }
+    }
+
+    private suspend fun offer(checkIn: CheckIn, fitting: List<String>, why: String?) {
+        val outcomes = outcomes()
+        val skills = if (fitting.isEmpty()) suggest(SkillCatalog.calm, outcomes) else suggestFor(fitting.distinct(), SkillCatalog.calm, outcomes)
+        val thing = pick(dao.boxItems().first().mapNotNull { it.packed() }, outcomes, Band.MID)
+        edits.withLock { dao.checkIn(checkIn.id)?.let { dao.update(it.copy(suggested = true)) } }
+        show(Screen.Suggest(checkIn.id, checkIn.value, skills + listOfNotNull(thing?.id), checkIn.computed, why))
+    }
+
+    private val CheckIn.computed get() = level != null && !ownCounts
 
     fun setMood(mood: Int) {
         editCheckIn { it.copy(mood = mood) }
@@ -311,6 +485,7 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
     private fun editCheckIn(change: (CheckIn) -> CheckIn) {
         val id = when (val s = screen.value) {
             is Screen.Mood -> s.checkInId
+            is Screen.Reasons -> s.checkInId
             is Screen.Closing -> s.checkInId
             else -> null
         } ?: return
@@ -321,10 +496,17 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
 
     fun startChainNow() = act { startChain(null, null) }
 
-    private suspend fun startChain(checkInId: Long?, stress: Int?) {
+    /** @param first kommt vor der eigenen Kette dran */
+    private suspend fun startChain(checkInId: Long?, stress: Int?, own: Int? = null, first: String? = null) {
         val last = dao.lastCheckIn()?.takeIf { clock.millis() - it.at <= FRESH_MS }
-        val chain = settings().chain
-        session = ChainSession(checkInId ?: last?.id, chain, emptyList(), stress ?: last?.stress ?: Band.HIGH.range.first, manual = stress == null)
+        val thing = pick(dao.boxItems().first().mapNotNull { it.packed() }, outcomes(), Band.HIGH)?.id
+        // Ohne passenden Gegenstand entfällt der Schritt.
+        val chain = (listOfNotNull(first) + settings().chain.mapNotNull { if (it == BoxCatalog.CHAIN_ID) thing else it }).distinct()
+            .ifEmpty { SkillCatalog.defaultChain }
+        session = ChainSession(
+            checkInId ?: last?.id, chain, emptyList(), stress ?: last?.value ?: Band.HIGH.range.first,
+            before = own ?: last?.stress ?: Band.HIGH.range.first, manual = stress == null,
+        )
         showNextInChain()
     }
 
@@ -338,22 +520,29 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
 
     private fun showNextInChain() {
         val s = session ?: return goHome()
-        val next = nextInChain(s.chain, s.done, s.helped) { SkillCatalog[it].kind }
+        val next = nextInChain(s.chain, s.done, s.helped) { kind(it) }
         if (next == null) show(Screen.Closing(s.checkInId, s.stress, chain = true, chainDone = true))
-        else show(Screen.Chain(next, s.done.size + 1, s.chain.size, s.stress, s.manual))
+        else show(Screen.Chain(next, s.done.size + 1, s.chain.size, s.before, s.manual))
     }
 
     fun startChainSkill() = act {
         val c = screen.value as? Screen.Chain ?: return@act
-        begin(Start(c.skillId, session?.checkInId, c.stress, chain = true))
+        val start = Start(c.skillId, session?.checkInId, c.stress, chain = true)
+        if (isThing(c.skillId)) useThing(start) else begin(start)
+    }
+
+    private fun kind(id: String): Kind = when {
+        !isThing(id) -> SkillCatalog[id].kind
+        id == "box:kuehlpack" -> Kind.KAELTE
+        else -> Kind.SINNE
     }
 
     fun enterChainAfter(stress: Int) = act {
         val s = screen.value as? Screen.AfterChain ?: return@act
         val run = dao.run(s.runId) ?: return@act
         dao.update(run.copy(after = stress))
-        session = session?.copy(stress = stress, helped = stress < s.before)
-        val next = session?.let { nextInChain(it.chain, it.done, it.helped) { id -> SkillCatalog[id].kind } }
+        session = session?.copy(stress = stress, before = stress, helped = stress < s.before)
+        val next = session?.let { nextInChain(it.chain, it.done, it.helped) { id -> kind(id) } }
         show(s.copy(after = stress, nextSkillId = next))
     }
 
@@ -367,7 +556,8 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
 
     fun startSuggested(skillId: String) = act {
         val s = screen.value as? Screen.Suggest ?: return@act
-        begin(Start(skillId, s.checkInId, s.stress, chain = false))
+        val start = Start(skillId, s.checkInId, dao.checkIn(s.checkInId)?.stress ?: s.stress, chain = false)
+        if (isThing(skillId)) useThing(start) else begin(start)
     }
 
     fun startPractice(skillId: String) = act { begin(Start(skillId, null, null, chain = false)) }
@@ -416,33 +606,71 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
         val s = screen.value as? Screen.Player ?: return@act
         val run = (dao.run(s.runId) ?: return@act).copy(finishedAt = clock.millis(), completed = completed)
         _playback.value = null
-        when {
-            !completed -> {
-                dao.update(run)
-                // In der Kette zurück zum Skill: Dort lässt sich ein anderer wählen.
-                if (run.chain) showNextInChain() else leaveFlow()
-            }
-            run.chain -> {
-                dao.update(run)
-                session = session?.let { it.copy(done = it.done + run.skillId) }
-                show(Screen.AfterChain(run.id, run.skillId, run.before ?: 0, null, null))
-            }
-            run.before == null -> {
-                dao.update(run)
-                show(Screen.Practiced(run.skillId))
-            }
-            else -> {
-                val at = ReminderPlan.followUp(ZonedDateTime.now(clock))
-                dao.update(run.copy(askAt = at?.toInstant()?.toEpochMilli() ?: clock.millis()))
-                if (at == null) {
-                    show(Screen.After(run.id, run.skillId, run.before))
-                } else {
-                    alarms.followUp(run.id, at)
-                    show(Screen.Waiting(run.id, run.skillId))
-                }
-            }
+        if (completed) complete(run) else {
+            dao.update(run)
+            // In der Kette zurück zum Skill: Dort lässt sich ein anderer wählen.
+            if (run.chain) showNextInChain() else leaveFlow()
         }
         refresh()
+    }
+
+    /** Ein Gegenstand braucht keine geführte Übung, die Anleitung steht schon da. */
+    private suspend fun useThing(start: Start) {
+        val run = SkillRun(skillId = start.skillId, checkInId = start.checkInId, startedAt = clock.millis(), finishedAt = clock.millis(), before = start.before, completed = true, chain = start.chain)
+        complete(run.copy(id = dao.insert(run)))
+        refresh()
+    }
+
+    private suspend fun complete(run: SkillRun) = when {
+        run.chain -> {
+            dao.update(run)
+            session = session?.let { it.copy(done = it.done + run.skillId) }
+            show(Screen.AfterChain(run.id, run.skillId, run.before ?: 0, null, null))
+        }
+        run.before == null -> {
+            dao.update(run)
+            show(Screen.Practiced(run.skillId))
+        }
+        else -> {
+            val at = ReminderPlan.followUp(ZonedDateTime.now(clock))
+            dao.update(run.copy(askAt = at?.toInstant()?.toEpochMilli() ?: clock.millis()))
+            if (at == null) {
+                show(Screen.After(run.id, run.skillId, run.before))
+            } else {
+                alarms.followUp(run.id, at)
+                show(Screen.Waiting(run.id, run.skillId))
+            }
+        }
+    }
+
+    // --- Skill-Box ------------------------------------------------------------------------------
+
+    /** @param place null nimmt den Gegenstand aus der Box */
+    fun pack(id: String, place: Place?) = act { dao.upsert((dao.boxItem(id) ?: BoxItem(id)).copy(place = place?.name)) }
+
+    fun addOwn(name: String, sense: Sense, strength: Strength, place: Place) = act {
+        if (name.isBlank()) return@act say("Gib dem Gegenstand zuerst einen Namen.")
+        val id = "${Thing.PREFIX}eigen-${clock.millis()}"
+        dao.upsert(BoxItem(id, place.name, name = name.trim(), sense = sense.name, strength = strength.name))
+        stack.update { it.dropLast(1) + Screen.BoxThing(id) }
+    }
+
+    /** In Ruhe ausprobiert: Ab jetzt schlägt die App den Gegenstand vor. */
+    fun triedThing(id: String) = act {
+        val item = dao.boxItem(id) ?: return@act
+        val thing = item.thing() ?: return@act
+        val strong = Band.HIGH.range.first in thing.range
+        val firstStrong = strong && pick(dao.boxItems().first().mapNotNull { it.packed() }, emptyList(), Band.HIGH) == null
+        dao.upsert(item.copy(tried = true))
+        dao.insert(SkillRun(skillId = id, checkInId = null, startedAt = clock.millis(), finishedAt = clock.millis(), before = null, completed = true))
+        val chain = settings().chain
+        when {
+            firstStrong && BoxCatalog.CHAIN_ID !in chain && chain.size < MAX_CHAIN -> {
+                saveSettings { it.copy(chain = it.chain.take(1) + BoxCatalog.CHAIN_ID + it.chain.drop(1)) }
+                say("Deine Skillskette hat jetzt einen Schritt mit der Skill-Box.") { saveSettings { it.copy(chain = it.chain - BoxCatalog.CHAIN_ID) } }
+            }
+            else -> say(if (strong && BoxCatalog.CHAIN_ID in chain) "Kann jetzt in deiner Skillskette vorkommen." else "Gemerkt. Die App schlägt das jetzt vor, wenn es passt.")
+        }
     }
 
     // --- Nachfrage ------------------------------------------------------------------------------
@@ -541,7 +769,7 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
     // --- Abendkarte -----------------------------------------------------------------------------
 
     fun openEvening(day: Long = ZonedDateTime.now(clock).toLocalDate().toEpochDay()) = act {
-        if (evening.day != day) evening = dao.evening(day) ?: EveningCard(day)
+        if (evening.day != day) evening = dao.evening(day) ?: EveningCard(day, sleep = dao.dayNote(day)?.sleep)
         show(Screen.Evening(0))
     }
 
@@ -605,6 +833,13 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
         saveSettings { it.copy(muted = it.muted + title) }
         leaveFlow()
         say("Gemerkt. Die App nennt das nicht mehr.") { saveSettings { it.copy(muted = it.muted - title) } }
+    }
+
+    /** @param shift null lässt das Level, wie es ist. In beiden Fällen beginnt der Vergleich von vorn. */
+    fun adjustLevel(shift: Int?) = act {
+        val old = settings()
+        saveSettings { it.copy(levelShift = it.levelShift + (shift ?: 0), levelSince = ZonedDateTime.now(clock).toLocalDate()) }
+        say(if (shift == null) "Das Level bleibt, wie es ist." else "Das Level ist angepasst.") { saveSettings { it.copy(levelShift = old.levelShift, levelSince = old.levelSince) } }
     }
 
     fun unmuteAll() = edit { it.copy(muted = emptySet()) }

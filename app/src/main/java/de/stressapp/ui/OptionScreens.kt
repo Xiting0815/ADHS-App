@@ -132,14 +132,14 @@ private class Intro(val title: String, val points: List<Triple<ImageVector, Stri
 
 private val INTRO = listOf(
     Intro("So hilft dir die App", listOf(
-        Triple(Icons.Bell, "Sie fragt", "Alle zwei Stunden: Wie hoch ist dein Stress? Du tippst eine Zahl an."),
+        Triple(Icons.Bell, "Sie fragt", "Alle zwei Stunden tippst du deine Zahl von 0 bis 10 an. Sechs kurze Fragen dazu ergeben dein Level."),
         Triple(Icons.Skills, "Sie hilft", "Ist der Stress erhöht, führt dich eine ruhige Stimme durch eine Übung."),
         Triple(Icons.Check, "Sie merkt sich, was wirkt", "Danach fragt sie noch einmal. So kommt beim nächsten Mal zuerst, was dir geholfen hat."),
     )),
     Intro("Vier Knöpfe, immer unten", listOf(
         Triple(Icons.Home, "Heute", "Stress eintragen und sehen, was ansteht"),
         Triple(Icons.Diary, "Tagebuch", "Aufschreiben, was passiert ist"),
-        Triple(Icons.Skills, "Skills", "Übungen mit Stimme und Musik"),
+        Triple(Icons.Skills, "Skills", "Übungen mit Stimme und Musik und deine Skill-Box"),
         Triple(Icons.Week, "Woche", "Sehen, wie es lief und was geholfen hat"),
     )),
 )
@@ -201,6 +201,8 @@ fun OptionsScreen(state: UiState, vm: AppViewModel) = DetailFrame("Einstellungen
     LineButton(if (state.pausedToday) "Heute wieder fragen" else "Heute nicht mehr fragen", { vm.setPausedToday(!state.pausedToday) })
     Column {
         LinkRow("Skillskette und Person", "Was ab Stress 7 kommt", Icons.Link) { vm.open(Screen.ChainEdit) }
+        Lines()
+        LinkRow("So entsteht dein Level", "Wie die App rechnet und wie gut die Fragen passen", Icons.Week) { vm.open(Screen.LevelInfo) }
         Lines()
         LinkRow("Kommen die Fragen pünktlich?", "Benachrichtigungen und Akku prüfen", Icons.Bell) { vm.open(Screen.Punctual) }
         Lines()

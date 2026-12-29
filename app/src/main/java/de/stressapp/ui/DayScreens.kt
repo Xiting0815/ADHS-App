@@ -21,11 +21,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import de.stressapp.data.CheckIn
+import de.stressapp.data.counts
 import de.stressapp.data.triggerList
+import de.stressapp.data.value
 import de.stressapp.domain.Band
+import de.stressapp.domain.BoxCatalog
 import de.stressapp.domain.Effect
 import de.stressapp.domain.MOOD_WORDS
+import de.stressapp.domain.Packed
+import de.stressapp.domain.Reason
 import de.stressapp.domain.SkillCatalog
+import de.stressapp.domain.isThing
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZonedDateTime
@@ -33,8 +39,6 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 import kotlinx.coroutines.launch
-
-val TRIGGERS = listOf("Ablehnung", "Streit", "Zeitdruck", "Überforderung", "Grübeln", "Wenig Schlaf", "Alleinsein", "Zu viele Reize")
 
 internal fun german(pattern: String): DateTimeFormatter = DateTimeFormatter.ofPattern(pattern, Locale.GERMAN)
 internal fun UiState.local(ms: Long): ZonedDateTime = Instant.ofEpochMilli(ms).atZone(now.zone)
@@ -73,7 +77,7 @@ fun HomeScreen(state: UiState, vm: AppViewModel, scroll: ScrollState) = TabFrame
         val last = state.lastToday
         when {
             open != null -> {
-                SubHeading("Wie hoch ist dein Stress nach „${SkillCatalog[open.skillId].name}“?")
+                SubHeading("Wie hoch ist dein Stress nach „${state.name(open.skillId)}“?")
                 open.before?.let { Body("Vorher war er bei $it.") }
                 StressPad { vm.enterAfter(it, open.id) }
                 LinkButton("Überspringen", { vm.skipAfter(open.id) })
@@ -83,9 +87,10 @@ fun HomeScreen(state: UiState, vm: AppViewModel, scroll: ScrollState) = TabFrame
                 StressPad(vm::enterStress)
             }
             else -> {
-                SubHeading(if (last != null) "Eingetragen: Stress ${last.stress}" else if (state.pausedToday) "Heute ist Pause" else "Gerade steht keine Frage an")
+                SubHeading(if (last != null) "Eingetragen: Stress ${last.value}" else if (state.pausedToday) "Heute ist Pause" else "Gerade steht keine Frage an")
                 Body("Die nächste Frage kommt ${state.nextQuestion()}. Du kannst jederzeit selbst etwas eintragen.")
                 MainButton("Stress eintragen", vm::askStress)
+                if (state.numberOnly) LinkButton("Heute wieder alle Fragen stellen", vm::askAllAgain)
                 if (state.pausedToday) LinkButton("Heute wieder fragen", { vm.setPausedToday(false) })
             }
         }
@@ -111,7 +116,7 @@ fun EveningOffer(vm: AppViewModel) = InfoCard(accent = true) {
 @Composable
 fun AnalysisOffer(state: UiState, peak: CheckIn, vm: AppViewModel) = InfoCard {
     val at = state.local(peak.at)
-    SubHeading("${if (at.toLocalDate() == state.now.toLocalDate()) "Um" else "Gestern um".takeIf { at.toLocalDate() == state.now.toLocalDate().minusDays(1) } ?: "Am ${german("EEEE").format(at)} um"} ${at.hour} Uhr war dein Stress bei ${peak.stress}")
+    SubHeading("${if (at.toLocalDate() == state.now.toLocalDate()) "Um" else "Gestern um".takeIf { at.toLocalDate() == state.now.toLocalDate().minusDays(1) } ?: "Am ${german("EEEE").format(at)} um"} ${at.hour} Uhr war dein Stress bei ${peak.value}")
     Body("Jetzt ist es ruhiger. Wenn du magst, schau dir an, wie es dazu kam. Sechs Fragen.")
     LineButton("Anschauen, was war", { vm.openAnalysis(peak.id) })
 }
@@ -131,8 +136,11 @@ fun ChangeStressScreen(vm: AppViewModel) = FlowFrame("Zahl ändern", vm::close) 
     StressPad(vm::enterStress)
 }
 
+/** Der berechnete Wert heißt in der App „Level“, die eigene Zahl „Stress“. */
+private fun word(computed: Boolean) = if (computed) "Level" else "Stress"
+
 @Composable
-fun MoodScreen(s: Screen.Mood, vm: AppViewModel) = FlowFrame("Stress ${s.stress} gespeichert", vm::close, step = 2 to 2, actions = {
+fun MoodScreen(s: Screen.Mood, vm: AppViewModel) = FlowFrame("${word(s.computed)} ${s.stress} gespeichert", vm::close, actions = {
     LinkButton("Zahl ändern", vm::changeStress)
 }) {
     Heading("Und wie ist deine Stimmung?")
@@ -144,13 +152,16 @@ fun SavedScreen(s: Screen.Saved, state: UiState, vm: AppViewModel) = FlowFrame("
     MainButton("Fertig", vm::close)
     LinkButton("Etwas ins Tagebuch schreiben", vm::write)
 }) {
-    val mood = state.recentCheckIns.firstOrNull { it.id == s.checkInId }?.mood?.let { ", Stimmung ${MOOD_WORDS[it]}" }.orEmpty()
+    val entry = state.recentCheckIns.firstOrNull { it.id == s.checkInId }
+    val mood = entry?.mood?.let { ", Stimmung ${MOOD_WORDS[it]}" }.orEmpty()
+    val number = entry?.level?.let { "Deine Zahl ${entry.stress}, Level aus den Fragen $it" } ?: "Stress ${s.stress}"
+    val counts = entry?.counts != false
     val low = Band.of(s.stress) == Band.LOW
     Heading("Gespeichert", large = true)
-    Body("Stress ${s.stress}$mood. ${if (low) "Gerade ist es ruhig. " else ""}Die nächste Frage kommt ${state.nextQuestion()}.", large = true)
-    if (low) {
+    Body("$number$mood. ${if (!counts) "Sport und Vorfreude zählen nicht als Stress. " else if (low) "Gerade ist es ruhig. " else ""}Die nächste Frage kommt ${state.nextQuestion()}.", large = true)
+    if (!counts) Unit else if (low) {
         // Vorschlag zum Üben: der erste Skill der Kette, der noch nie geübt wurde.
-        val skill = SkillCatalog[state.settings.chain.firstOrNull { it !in state.practiced } ?: SkillCatalog.calm.firstOrNull { it !in state.practiced } ?: SkillCatalog.calm.first()]
+        val skill = SkillCatalog[state.settings.chain.firstOrNull { it != BoxCatalog.CHAIN_ID && it !in state.practiced } ?: SkillCatalog.calm.firstOrNull { it !in state.practiced } ?: SkillCatalog.calm.first()]
         InfoCard {
             SubHeading("Guter Moment zum Üben")
             Body("Skills klappen bei hohem Stress besser, wenn du sie vorher in Ruhe geübt hast.")
@@ -168,15 +179,19 @@ fun SavedScreen(s: Screen.Saved, state: UiState, vm: AppViewModel) = FlowFrame("
 fun SuggestScreen(s: Screen.Suggest, state: UiState, vm: AppViewModel) {
     val pager = rememberPagerState { s.skillIds.size }
     val scope = rememberCoroutineScope()
-    FlowFrame("Stress ${s.stress}: angespannt", vm::close, actions = {
+    FlowFrame("${word(s.computed)} ${s.stress}: ${if (Band.of(s.stress) == Band.LOW) "ruhig" else "angespannt"}", vm::close, actions = {
         if (s.skillIds.size > 1) LineButton("Anderer Vorschlag", { scope.launch { pager.animateScrollToPage((pager.currentPage + 1) % s.skillIds.size) } })
         TwoLinks("Zahl ändern" to vm::changeStress, "Jetzt nicht" to vm::close)
     }) {
-        Heading("Diese Übung könnte jetzt helfen")
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Heading("Das könnte jetzt helfen")
+            s.why?.let { Body(it, large = true) }
+        }
         // Der Rand der zweiten Karte ist zu sehen, damit klar ist, dass es weitergeht.
         HorizontalPager(pager, contentPadding = PaddingValues(end = 28.dp), pageSpacing = 12.dp, beyondViewportPageCount = 1, verticalAlignment = Alignment.Top) { page ->
-            val skill = SkillCatalog[s.skillIds[page]]
-            InfoCard {
+            val thing = state.box.firstOrNull { it.id == s.skillIds[page] }
+            if (thing != null) ThingCard(thing, state, vm) else if (!isThing(s.skillIds[page])) InfoCard {
+                val skill = SkillCatalog[s.skillIds[page]]
                 Badge(Icons.skill(skill.id), 64.dp)
                 SubHeading(skill.name)
                 Body(skill.brief, large = true)
@@ -192,8 +207,33 @@ fun SuggestScreen(s: Screen.Suggest, state: UiState, vm: AppViewModel) {
 
 // --- Skillskette --------------------------------------------------------------------------------
 
+/** Ein Gegenstand aus der Skill-Box, neben den Übungen. */
 @Composable
-fun ChainScreen(s: Screen.Chain, vm: AppViewModel) {
+private fun ThingCard(packed: Packed, state: UiState, vm: AppViewModel) = InfoCard {
+    Badge(Icons.sense(packed.thing.sense), 64.dp)
+    SubHeading(packed.thing.name)
+    Body("${packed.take} ${packed.thing.how}", large = true)
+    packed.thing.caution?.let { Body(it) }
+    Body(Effect.of(state.outcomes, packed.id, Band.MID).text, muted = true)
+    MainButton("Gemacht", { vm.startSuggested(packed.id) }, icon = Icons.Check)
+}
+
+@Composable
+private fun ChainThingScreen(s: Screen.Chain, packed: Packed, vm: AppViewModel) = FlowFrame("Skillskette, Schritt ${s.position} von ${s.total}", vm::close, step = s.position to s.total, actions = {
+    MainButton("Gemacht", vm::startChainSkill, icon = Icons.Check, big = true)
+    LineButton("Habe ich nicht da", vm::otherChainSkill)
+    if (s.position == 1 && !s.manual) TwoLinks("Zahl ändern" to vm::changeStress, "Jetzt nicht" to vm::endChain) else LinkButton("Aufhören", vm::endChain)
+}) {
+    Badge(Icons.sense(packed.thing.sense), 80.dp)
+    Heading(packed.take, large = true)
+    Body(packed.thing.how, large = true)
+    packed.thing.caution?.let { InfoCard { Body(it) } }
+}
+
+@Composable
+fun ChainScreen(s: Screen.Chain, state: UiState, vm: AppViewModel) {
+    state.box.firstOrNull { it.id == s.skillId }?.let { return ChainThingScreen(s, it, vm) }
+    if (isThing(s.skillId)) return
     val skill = SkillCatalog[s.skillId]
     FlowFrame("Skillskette, Schritt ${s.position} von ${s.total}", vm::close, step = s.position to s.total, actions = {
         MainButton("Los, führ mich", vm::startChainSkill, icon = Icons.Play, big = true)
@@ -220,14 +260,14 @@ fun CautionScreen(s: Screen.Caution, vm: AppViewModel) {
 }
 
 @Composable
-fun AfterChainScreen(s: Screen.AfterChain, vm: AppViewModel) {
+fun AfterChainScreen(s: Screen.AfterChain, state: UiState, vm: AppViewModel) {
     val after = s.after
-    if (after == null) return FlowFrame("${SkillCatalog[s.skillId].name}, geschafft", vm::endChain) {
+    if (after == null) return FlowFrame("${state.name(s.skillId)}, geschafft", vm::endChain) {
         Heading("Wie hoch ist dein Stress jetzt?")
         Body("Vorher: ${s.before}", muted = true)
         StressPad(vm::enterChainAfter)
     }
-    val next = s.nextSkillId?.let { SkillCatalog[it].name }
+    val next = s.nextSkillId?.let(state::name)
     val high = Band.of(after) == Band.HIGH
     FlowFrame("Skillskette", vm::endChain, actions = {
         when {
@@ -255,17 +295,17 @@ fun AfterChainScreen(s: Screen.AfterChain, vm: AppViewModel) {
 // --- Nach der Übung -----------------------------------------------------------------------------
 
 @Composable
-fun WaitingScreen(s: Screen.Waiting, vm: AppViewModel) = FlowFrame("", vm::close, actions = {
+fun WaitingScreen(s: Screen.Waiting, state: UiState, vm: AppViewModel) = FlowFrame("", vm::close, actions = {
     MainButton("Fertig", vm::close)
     LinkButton("Jetzt schon angeben", { vm.openAfter(s.runId) })
 }) {
     Heading("Geschafft", large = true)
-    Body("In zehn Minuten fragt dich die App, wie hoch dein Stress dann ist. So merkt sie sich, ob „${SkillCatalog[s.skillId].name}“ dir hilft.", large = true)
+    Body("In zehn Minuten fragt dich die App, wie hoch dein Stress dann ist. So merkt sie sich, ob „${state.name(s.skillId)}“ dir hilft.", large = true)
     AnswerSummary(vm)
 }
 
 @Composable
-fun AfterScreen(s: Screen.After, vm: AppViewModel) = FlowFrame("Nach „${SkillCatalog[s.skillId].name}“", vm::close, actions = { LinkButton("Überspringen", { vm.skipAfter() }) }) {
+fun AfterScreen(s: Screen.After, state: UiState, vm: AppViewModel) = FlowFrame("Nach „${state.name(s.skillId)}“", vm::close, actions = { LinkButton("Überspringen", { vm.skipAfter() }) }) {
     Heading("Wie hoch ist dein Stress jetzt?")
     Body("Vorher: ${s.before}", muted = true)
     StressPad { vm.enterAfter(it) }
@@ -301,7 +341,7 @@ fun ClosingScreen(s: Screen.Closing, state: UiState, vm: AppViewModel) = FlowFra
     if (entry == null) Heading("Das war’s", large = true) else {
         Heading("Was war vorher los?")
         Body("Freiwillig, mehrere sind möglich.", muted = true)
-        Chips(TRIGGERS, entry.triggerList(), onToggle = vm::toggleTrigger)
+        Chips(Reason.entries.map { it.label }, entry.triggerList(), onToggle = vm::toggleTrigger)
         SubHeading("Wie ist deine Stimmung?")
         MoodRow(entry.mood, vm::setMood)
     }

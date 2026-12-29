@@ -86,7 +86,7 @@ class AppViewModelTest {
     }
 
     @Test fun `niedriger Stress wird gespeichert und fuehrt zur Stimmung`() {
-        vm.enterStress(2)
+        vm.quick(2)
         screen<Screen.Mood>()
         vm.setMood(3)
         screen<Screen.Saved>()
@@ -94,54 +94,54 @@ class AppViewModelTest {
     }
 
     @Test fun `Zahl aendern ersetzt den Eintrag statt einen neuen anzulegen`() {
-        vm.enterStress(2)
+        vm.quick(2)
         vm.changeStress()
-        vm.enterStress(5)
+        vm.quick(5)
         assertEquals(listOf(5), checkIns().map { it.stress })
         screen<Screen.Suggest>()
     }
 
     @Test fun `mittlerer Stress zeigt zwei Uebungen, aber hoechstens drei Mal am Tag`() {
         repeat(3) {
-            vm.enterStress(5)
+            vm.quick(5)
             assertEquals(2, screen<Screen.Suggest>().skillIds.size)
             vm.goHome()
             clock.plusMinutes(30)
         }
-        vm.enterStress(5)
+        vm.quick(5)
         screen<Screen.Mood>()
     }
 
     @Test fun `am naechsten Tag gibt es wieder Vorschlaege`() {
-        repeat(3) { vm.enterStress(5); vm.goHome() }
+        repeat(3) { vm.quick(5); vm.goHome() }
         clock.plusMinutes(24 * 60)
-        vm.enterStress(5)
+        vm.quick(5)
         screen<Screen.Suggest>()
     }
 
     @Test fun `ab sieben kommt sofort der erste Skill der Kette, auch nach drei Vorschlaegen`() {
-        repeat(3) { vm.enterStress(5); vm.goHome() }
-        vm.enterStress(7)
+        repeat(3) { vm.quick(5); vm.goHome() }
+        vm.quick(7)
         val s = screen<Screen.Chain>()
         assertEquals("kaltes-wasser", s.skillId)
         assertEquals(1, s.position)
     }
 
     @Test fun `vor dem ersten kalten Wasser steht einmal der Gesundheitshinweis`() {
-        vm.enterStress(8)
+        vm.quick(8)
         vm.startChainSkill()
         screen<Screen.Caution>()
         vm.acceptCaution()
         screen<Screen.Player>()
         vm.finishPlayer(completed = true)
         vm.goHome()
-        vm.enterStress(8)
+        vm.quick(8)
         vm.startChainSkill()
         screen<Screen.Player>()
     }
 
     @Test fun `Kette fragt nach jedem Skill und geht dann weiter`() {
-        vm.enterStress(9)
+        vm.quick(9)
         startWithoutCaution()
         vm.finishPlayer(completed = true)
         assertEquals(9, screen<Screen.AfterChain>().before)
@@ -154,7 +154,7 @@ class AppViewModelTest {
     }
 
     @Test fun `der naechste Skill der Kette startet mit dem neuen Wert`() {
-        vm.enterStress(9)
+        vm.quick(9)
         startWithoutCaution()
         vm.finishPlayer(true)
         vm.enterChainAfter(6)
@@ -164,7 +164,7 @@ class AppViewModelTest {
     }
 
     @Test fun `ein korrigierter Wert nach dem Skill ersetzt den ersten`() {
-        vm.enterStress(9)
+        vm.quick(9)
         startWithoutCaution()
         vm.finishPlayer(true)
         vm.enterChainAfter(6)
@@ -174,14 +174,14 @@ class AppViewModelTest {
     }
 
     @Test fun `ueberspringen zaehlt nicht als Durchgang`() {
-        vm.enterStress(8)
+        vm.quick(8)
         vm.otherChainSkill()
         assertEquals("muskeln", screen<Screen.Chain>().skillId)
         assertEquals(emptyList<SkillRun>(), runs())
     }
 
     @Test fun `am Ende der Kette fragt die App nach Stimmung und Ausloeser`() {
-        vm.enterStress(8)
+        vm.quick(8)
         vm.otherChainSkill()
         vm.otherChainSkill()
         vm.otherChainSkill()
@@ -255,7 +255,7 @@ class AppViewModelTest {
     }
 
     @Test fun `Zurueck aus einer laufenden Uebung bricht sie ab`() {
-        vm.enterStress(5)
+        vm.quick(5)
         vm.startSuggested("muskeln")
         vm.back()
         screen<Screen.Home>()
@@ -263,7 +263,7 @@ class AppViewModelTest {
     }
 
     @Test fun `Abbrechen in der Kette fuehrt zum selben Skill zurueck, dort geht ein anderer`() {
-        vm.enterStress(8)
+        vm.quick(8)
         startWithoutCaution()
         vm.back()
         assertEquals(Screen.Chain("kaltes-wasser", 1, 3, 8), vm.screen.value)
@@ -304,7 +304,7 @@ class AppViewModelTest {
     @Test fun `die Frage steht auf der Startseite, bis sie fuer diese Zeit beantwortet ist`() {
         assertEquals(14, vm.state.value.slot)
         assertTrue(vm.state.value.questionDue)
-        vm.enterStress(2)
+        vm.quick(2)
         vm.goHome()
         assertFalse(vm.state.value.questionDue)
         clock.plusMinutes(121)
@@ -428,7 +428,7 @@ class AppViewModelTest {
     }
 
     @Test fun `der Eintrag traegt den letzten Stresswert der drei Stunden davor`() {
-        vm.enterStress(8)
+        vm.quick(8)
         clock.plusMinutes(60)
         write("Beispiel")
         assertEquals(8, entries().first().stress)
@@ -459,7 +459,7 @@ class AppViewModelTest {
     // --- Verhaltensanalyse ---
 
     @Test fun `die Analyse wird nach der Spitze angeboten, auch wenn erst der Skill sie beendet`() {
-        vm.enterStress(9)
+        vm.quick(9)
         assertNull(vm.state.value.peak)
         startWithoutCaution()
         clock.plusMinutes(2)
@@ -478,7 +478,7 @@ class AppViewModelTest {
     }
 
     @Test fun `eine leere Analyse wird nicht gespeichert`() {
-        vm.enterStress(9)
+        vm.quick(9)
         vm.openAnalysis(1)
         repeat(6) { vm.nextAnalysisPage() }
         screen<Screen.Home>()
@@ -489,9 +489,9 @@ class AppViewModelTest {
 
     @Test fun `ein Muster laesst sich ausblenden und wieder zurueckholen`() {
         repeat(3) {
-            vm.enterStress(8); vm.endChain(); vm.toggleTrigger("Streit"); vm.goHome()
+            vm.quick(8); vm.endChain(); vm.toggleTrigger("Streit"); vm.goHome()
             // Dazwischen ruhige Tage und andere Uhrzeiten, sonst fallen noch andere Muster auf.
-            repeat(4) { clock.plusMinutes(13 * 60); vm.enterStress(1); vm.goHome() }
+            repeat(4) { clock.plusMinutes(13 * 60); vm.quick(1); vm.goHome() }
         }
         assertEquals("Streit", vm.state.value.week?.pattern?.title)
         vm.mutePattern("Streit")
@@ -501,7 +501,7 @@ class AppViewModelTest {
     }
 
     @Test fun `die Woche laesst sich zurueckblaettern, aber nicht in die Zukunft`() {
-        vm.enterStress(3)
+        vm.quick(3)
         clock.plusMinutes(7 * 24 * 60)
         vm.refresh()
         assertTrue(vm.state.value.hasEarlierWeek)
@@ -536,7 +536,7 @@ class AppViewModelTest {
     }
 
     private fun startCalm(id: String) {
-        vm.enterStress(5)
+        vm.quick(5)
         vm.startSuggested(id)
         screen<Screen.Player>()
     }

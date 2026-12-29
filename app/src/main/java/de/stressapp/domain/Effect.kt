@@ -52,3 +52,9 @@ fun suggest(calm: List<String>, outcomes: List<Outcome>): List<String> {
     val rare = calm.sortedBy { effects.getValue(it).count }
     return (listOfNotNull(best) + rare).distinct().take(2)
 }
+
+/** Vorschläge zu einem Grund. Was gemessen nie geholfen hat, macht Platz für das, was hilft. */
+fun suggestFor(fitting: List<String>, calm: List<String>, outcomes: List<Outcome>): List<String> {
+    val (useless, good) = fitting.partition { id -> Effect.of(outcomes, id, Band.MID).meanDrop?.let { it <= 0 } == true }
+    return (good + (suggest(calm, outcomes) + calm - useless.toSet())).distinct().take(2)
+}

@@ -79,4 +79,10 @@ class WeekReviewTest {
         val h = History(stress = listOf(13L, 12L, 1L).map { StressPoint(wednesday.minusDays(it).atTime(10, 0), 8, listOf("Streit")) } + (1L..6L).map { StressPoint(wednesday.minusDays(it).atTime(12, 0), 1) })
         assertEquals("Streit", weekReview(h, wednesday).pattern?.title)
     }
+
+    @Test fun `berechnete Werte werden nicht mit einer Woche ohne Fragen verglichen`() {
+        val now = listOf(stress(1, 5).copy(computed = true), stress(2, 4))
+        assertNull(weekReview(History(stress = now + stress(1, 6, week = 1)), sunday).previousMean)
+        assertEquals(6.0, weekReview(History(stress = now + stress(1, 6, week = 1).copy(computed = true)), sunday).previousMean)
+    }
 }

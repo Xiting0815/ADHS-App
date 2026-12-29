@@ -6,7 +6,7 @@ import org.junit.Test
 
 class SettingsTest {
     @Test fun `Einstellungen ueberstehen Speichern und Laden`() {
-        val s = Settings(true, 3, LocalDate.of(2026, 12, 30), listOf("stop", "ausatmen"), "Anna, 0170", setOf("bewegen"), sound = false)
+        val s = Settings(true, 3, LocalDate.of(2026, 12, 30), listOf("stop", "skill-box", "ausatmen"), "Anna, 0170", setOf("bewegen"), sound = false, numberOnlyOn = LocalDate.of(2026, 12, 30), levelShift = -2, levelSince = LocalDate.of(2027, 1, 14))
         assertEquals(s, Settings.from(s.toRows()))
         assertEquals(Settings(), Settings.from(Settings().toRows()))
     }

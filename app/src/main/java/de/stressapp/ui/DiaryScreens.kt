@@ -36,6 +36,7 @@ import de.stressapp.data.EveningCard
 import de.stressapp.data.answers
 import de.stressapp.data.joinAnswer
 import de.stressapp.data.splitAnswer
+import de.stressapp.data.value
 import de.stressapp.domain.Band
 import de.stressapp.domain.SkillCatalog
 import de.stressapp.domain.Sleep
@@ -80,10 +81,10 @@ fun DiaryScreen(state: UiState, vm: AppViewModel, scroll: ScrollState) {
 private fun DiaryRow(item: DiaryItem, state: UiState, vm: AppViewModel) {
     val (text, tags) = when (item) {
         is DiaryItem.Entry -> item.entry.texts.filter(String::isNotEmpty).joinToString(" ") to listOfNotNull(item.stress?.let { "Stress $it" }) + item.confirmed
-        is DiaryItem.Analysis -> "Angeschaut, was los war." + item.analysis.trigger.let { if (it.isEmpty()) "" else " Auslöser: $it." } to listOf("Stress ${item.peak.stress}", "Analyse")
+        is DiaryItem.Analysis -> "Angeschaut, was los war." + item.analysis.trigger.let { if (it.isEmpty()) "" else " Auslöser: $it." } to listOf("Stress ${item.peak.value}", "Analyse")
         is DiaryItem.Evening -> item.card.good.ifEmpty { "Abendkarte ausgefüllt" } to listOfNotNull("Abendkarte", item.card.urge?.let { "Drang $it" }, item.card.sleepLabel?.let { "Schlaf $it" })
     }
-    val high = when (item) { is DiaryItem.Entry -> item.stress; is DiaryItem.Analysis -> item.peak.stress; else -> null }?.takeIf { Band.of(it) == Band.HIGH }
+    val high = when (item) { is DiaryItem.Entry -> item.stress; is DiaryItem.Analysis -> item.peak.value; else -> null }?.takeIf { Band.of(it) == Band.HIGH }
     Column {
         Column(
             Modifier.fillMaxWidth().clickable {
@@ -278,7 +279,7 @@ private val ANALYSIS = listOf(
 
 private fun UiState.peakTitle(peak: CheckIn?): String {
     val at = peak?.let { local(it.at) } ?: return "Analyse"
-    return "Stress ${peak.stress} " + (if (at.toLocalDate() == now.toLocalDate()) "um ${at.hour} Uhr" else "am ${german("d. MMMM, H 'Uhr'").format(at)}")
+    return "Stress ${peak.value} " + (if (at.toLocalDate() == now.toLocalDate()) "um ${at.hour} Uhr" else "am ${german("d. MMMM, H 'Uhr'").format(at)}")
 }
 
 @Composable
@@ -318,7 +319,7 @@ fun AnalysisViewScreen(s: Screen.AnalysisView, state: UiState, vm: AppViewModel)
     DetailFrame("Tagebuch", vm::back, trailing = { Delete("Analyse löschen") { vm.deleteAnalysis(s.checkInId) } }, actions = change) {
         if (item == null) return@DetailFrame
         Column {
-            Heading("Stress ${item.peak.stress}")
+            Heading("Stress ${item.peak.value}")
             Body(state.local(item.peak.at).let { "${state.dayName(it.toLocalDate())}, ${german("H:mm 'Uhr'").format(it)}" }, muted = true)
         }
         ANALYSIS.zip(item.analysis.answers).forEach { (q, answer) -> Answered(q.title, answer) }

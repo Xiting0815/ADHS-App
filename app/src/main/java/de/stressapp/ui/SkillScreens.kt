@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import de.stressapp.domain.Band
+import de.stressapp.domain.BoxCatalog
 import de.stressapp.domain.Effect
 import de.stressapp.domain.Module
 import de.stressapp.domain.Skill
@@ -40,9 +41,18 @@ fun SkillsScreen(state: UiState, vm: AppViewModel, scroll: ScrollState) = TabFra
     InfoCard(accent = true) {
         SubHeading("Meine Skillskette")
         Body("Bei Stress ab 7 führt dich die App nacheinander durch:")
-        state.settings.chain.forEachIndexed { i, id -> ChainStep(i + 1, SkillCatalog[id].name) }
+        state.settings.chain.forEachIndexed { i, id -> ChainStep(i + 1, if (id == BoxCatalog.CHAIN_ID) state.chainThing?.let { "${it.thing.name} aus der Skill-Box" } ?: state.name(id) else state.name(id)) }
         MainButton("Jetzt starten", vm::startChainNow, icon = Icons.Play)
         LineButton("Kette ändern", { vm.open(Screen.ChainEdit) })
+    }
+    InfoCard {
+        val names = state.box.map { it.thing.name }
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Badge(Icons.Box)
+            SubHeading("Meine Skill-Box")
+        }
+        Body(if (names.isEmpty()) "Gegenstände für deine Tasche, zum Beispiel ein Igelball oder ein scharfes Bonbon. Die App nennt sie dir, wenn du sie brauchst." else "Dabei: ${names.joinToString(", ")}.")
+        LineButton(if (names.isEmpty()) "Skill-Box packen" else "Skill-Box öffnen", { vm.open(Screen.Box) })
     }
     Module.entries.forEach { module ->
         Column {
@@ -116,7 +126,7 @@ fun ChainEditScreen(state: UiState, vm: AppViewModel) = DetailFrame("Meine Skill
     }
     Column {
         chain.forEachIndexed { i, id ->
-            val name = SkillCatalog[id].name
+            val name = state.name(id)
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Body("${i + 1}. $name", Modifier.weight(1f), large = true)
                 IconButton({ vm.moveInChain(id, -1) }, enabled = i > 0) { Icon(Icons.Up, "$name nach oben") }
@@ -129,16 +139,23 @@ fun ChainEditScreen(state: UiState, vm: AppViewModel) = DetailFrame("Meine Skill
         SubHeading("Welche Skills?")
         if (chain.size == AppViewModel.MAX_CHAIN) Body("Vier Skills sind das Höchste. Nimm zuerst einen heraus.", muted = true)
         SkillCatalog.forHigh.forEach { skill ->
-            val on = skill.id in chain
-            val enabled = if (on) chain.size > 1 else chain.size < AppViewModel.MAX_CHAIN
-            Row(
-                Modifier.fillMaxWidth().toggleable(on, enabled, Role.Checkbox) { vm.toggleInChain(skill.id) }.heightIn(min = 56.dp).padding(vertical = 6.dp),
-                Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
-            ) {
-                Checkbox(on, null, enabled = enabled)
-                Body("${skill.name}, ${skill.duration}", Modifier.weight(1f), large = true, muted = !enabled)
-            }
+            ChainChoice(skill.id, "${skill.name}, ${skill.duration}", chain, vm)
         }
+        // Erst wenn ein passender Gegenstand ausprobiert ist, ergibt der Schritt Sinn.
+        if (state.chainThing != null || BoxCatalog.CHAIN_ID in chain) ChainChoice(BoxCatalog.CHAIN_ID, "Etwas aus der Skill-Box", chain, vm)
     }
     PersonField(state, vm)
+}
+
+@Composable
+private fun ChainChoice(id: String, text: String, chain: List<String>, vm: AppViewModel) {
+    val on = id in chain
+    val enabled = if (on) chain.size > 1 else chain.size < AppViewModel.MAX_CHAIN
+    Row(
+        Modifier.fillMaxWidth().toggleable(on, enabled, Role.Checkbox) { vm.toggleInChain(id) }.heightIn(min = 56.dp).padding(vertical = 6.dp),
+        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+    ) {
+        Checkbox(on, null, enabled = enabled)
+        Body(text, Modifier.weight(1f), large = true, muted = !enabled)
+    }
 }

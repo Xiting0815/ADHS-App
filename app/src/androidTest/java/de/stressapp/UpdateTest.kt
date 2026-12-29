@@ -19,10 +19,13 @@ class UpdateTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
 
-    @Test fun verschluesselteEintraegeAusVersion1Bleiben() {
+    @Test fun verschluesselteEintraegeAusVersion1Bleiben() = update(1)
+    @Test fun verschluesselteEintraegeAusVersion2Bleiben() = update(2)
+
+    private fun update(from: Int) {
         context.deleteDatabase(FILE)
         System.loadLibrary("sqlcipher")
-        val json = instrumentation.context.assets.open("de.stressapp.data.AppDatabase/1.json").use { it.readBytes().decodeToString() }
+        val json = instrumentation.context.assets.open("de.stressapp.data.AppDatabase/$from.json").use { it.readBytes().decodeToString() }
         val schema = JSONObject(json).getJSONObject("database")
         val path = context.getDatabasePath(FILE).also { it.parentFile?.mkdirs() }
         SQLiteDatabase.openOrCreateDatabase(path, EncryptedDb.databaseKey(context), null, null).use { old ->
@@ -31,7 +34,7 @@ class UpdateTest {
             val setup = schema.getJSONArray("setupQueries")
             for (i in 0 until setup.length()) old.execSQL(setup.getString(i))
             old.execSQL("INSERT INTO CheckIn VALUES (1, 1000, 8, 1, 'Streit,Zeitdruck', 1)")
-            old.version = 1
+            old.version = from
         }
 
         val db = EncryptedDb.open(context, FILE)

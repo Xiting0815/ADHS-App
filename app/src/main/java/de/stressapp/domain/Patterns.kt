@@ -4,7 +4,8 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.Locale
 
-data class StressPoint(val at: LocalDateTime, val stress: Int, val triggers: List<String> = emptyList(), val mood: Int? = null)
+/** @param computed aus den sechs Fragen berechnet, nicht selbst angegeben */
+data class StressPoint(val at: LocalDateTime, val stress: Int, val triggers: List<String> = emptyList(), val mood: Int? = null, val computed: Boolean = false)
 
 /** Ein Thema aus dem Tagebuch, das bestätigt wurde. Unbestätigte Vorschläge zählen nie. */
 data class TopicPoint(val at: LocalDateTime, val label: String)
@@ -13,11 +14,17 @@ data class RunPoint(val at: LocalDateTime, val outcome: Outcome)
 
 enum class Sleep(val label: String) { SHORT("unter 6 Stunden"), NORMAL("6 bis 8 Stunden"), LONG("über 8 Stunden") }
 
-/** @param nights Schlaf der Nacht, die am Morgen dieses Tages endete */
+/**
+ * @param nights Schlaf der Nacht, die am Morgen dieses Tages endete
+ * @param hungry Tage, an denen bis zum Nachmittag wenig gegessen wurde
+ * @param pain Tage mit Schmerzen oder Krankheit
+ */
 data class History(
     val stress: List<StressPoint> = emptyList(),
     val themes: List<TopicPoint> = emptyList(),
     val nights: Map<LocalDate, Sleep> = emptyMap(),
+    val hungry: Map<LocalDate, Boolean> = emptyMap(),
+    val pain: Map<LocalDate, Boolean> = emptyMap(),
     val runs: List<RunPoint> = emptyList(),
     val practiced: Set<String> = emptySet(),
 ) {
@@ -27,7 +34,7 @@ data class History(
 }
 
 /** In der Reihenfolge, in der die App sie zeigt. */
-enum class PatternKind { HIGH, TRIGGER, TOPIC, SLEEP, HOUR, NO_EFFECT }
+enum class PatternKind { HIGH, TRIGGER, TOPIC, SLEEP, FOOD, PAIN, HOUR, NO_EFFECT }
 
 /**
  * @param title kurzer Name, unter dem sich das Muster auch ausblenden lässt
@@ -42,14 +49,16 @@ private const val HIGH_STRESS = 7
 private const val WEEK_MEAN = 6.0
 private const val WEEK_MIN_DAYS = 4
 
-/** „Wenig Schlaf“ beim Eintragen und „Schlaf“ im Tagebuch meinen dasselbe. */
-private fun topic(label: String) = if (label == "Wenig Schlaf") "Schlaf" else label
+/** Gründe aus Abfrage und älteren Versionen und Themen aus dem Tagebuch heißen verschieden, meinen aber dasselbe. */
+private fun topic(label: String) = when (label) {
+    "Wenig Schlaf" -> "Schlaf"
+    Reason.REJECTION.label -> "Ablehnung"
+    Reason.PRESSURE.label, "Zeitdruck" -> "Überforderung"
+    else -> label
+}
 
-private val SKILL_FOR = mapOf(
-    "Ablehnung" to "fakten-pruefen", "Streit" to "stop", "Zeitdruck" to "ausatmen", "Überforderung" to "ausatmen",
-    "Grübeln" to "wahrnehmen", "Schlaf" to "muskeln", "Alleinsein" to "gefuehl-benennen",
-    "Zu viele Reize" to "fuenf-sinne", "Selbstabwertung" to "nicht-bewerten",
-)
+private val SKILL_FOR = Reason.entries.filter { it.skillIds.isNotEmpty() }.associate { topic(it.label) to it.skillIds.first() } +
+    mapOf("Schlaf" to "muskeln", "Selbstabwertung" to "nicht-bewerten")
 
 /** Ein Skill, der zu einem Thema oder Auslöser passt. */
 fun skillFor(label: String): String? = SKILL_FOR[topic(label)]
@@ -65,7 +74,7 @@ fun patterns(history: History, today: LocalDate): List<Pattern> {
     return listOfNotNull(highPattern(history, stress, today)) +
         triggers.map { it.second } +
         topicPatterns(stress, history.themes.filter { it.at.toLocalDate() in window }, named) +
-        listOfNotNull(sleepPattern(history, stress, window)) +
+        dayPatterns(history, stress, window) +
         hourPatterns(stress) +
         noEffectPatterns(history.runs, window)
 }
@@ -84,20 +93,17 @@ private fun highPattern(history: History, stress: List<StressPoint>, today: Loca
     }
 }
 
-private fun triggerPatterns(stress: List<StressPoint>): List<Pair<String, Pattern>> =
-    stress.filter { it.stress >= HIGH_STRESS }
-        .flatMap { p -> p.triggers.map { it to p.at } }
+private fun triggerPatterns(stress: List<StressPoint>): List<Pair<String, Pattern>> {
+    val high = stress.filter { it.stress >= HIGH_STRESS }
+    return high.flatMap { p -> p.triggers.map(::topic).distinct().map { it to p.at } }
         .groupBy({ it.first }, { it.second })
         .filterValues { it.size >= TIMES }
         .toList().sortedByDescending { it.second.size }
-        .map { (label, at) ->
-            topic(label) to Pattern(
-                PatternKind.TRIGGER, topic(label), "$label war in 14 Tagen ${at.size} Mal der Auslöser, jedes Mal mit Stress ab 7.", SKILL_FOR[topic(label)], at,
-            )
-        }
+        .map { (label, at) -> label to Pattern(PatternKind.TRIGGER, label, "$label stand in 14 Tagen bei ${at.size} von ${high.size} hohen Werten dabei.", SKILL_FOR[label], at) }
+}
 
 private fun topicPatterns(stress: List<StressPoint>, themes: List<TopicPoint>, named: Set<String>): List<Pattern> =
-    (themes.map { topic(it.label) to it.at } + stress.flatMap { p -> p.triggers.map { topic(it) to p.at } })
+    (themes.map { topic(it.label) to it.at } + stress.flatMap { p -> p.triggers.map(::topic).distinct().map { it to p.at } })
         .groupBy({ it.first }, { it.second })
         .filterKeys { it !in named }
         .mapValues { (_, at) -> at.sorted() to at.map { it.toLocalDate() }.distinct().size }
@@ -105,17 +111,22 @@ private fun topicPatterns(stress: List<StressPoint>, themes: List<TopicPoint>, n
         .toList().sortedByDescending { it.second.second }
         .map { (label, found) -> Pattern(PatternKind.TOPIC, label, "$label kam in 14 Tagen an ${found.second} Tagen vor.", SKILL_FOR[label], found.first) }
 
-private fun sleepPattern(history: History, stress: List<StressPoint>, window: ClosedRange<LocalDate>): Pattern? {
-    val known = history.dailyStress(window).filterKeys { it in history.nights }
-    val (short, other) = known.entries.partition { history.nights[it.key] == Sleep.SHORT }
-    if (short.size < TIMES || other.size < TIMES) return null
-    val more = short.map { it.value }.average() - other.map { it.value }.average()
-    if (more < 1) return null
-    val points = oneDecimal(more).let { if (it == "1") "1 Punkt" else "$it Punkte" }
-    val days = short.map { it.key }.toSet()
-    return Pattern(
-        PatternKind.SLEEP, "Kurze Nächte", "Nach Nächten unter 6 Stunden war dein Stress im Schnitt $points höher.", SKILL_FOR["Schlaf"],
-        stress.map { it.at }.filter { it.toLocalDate() in days },
+/** Tage mit wenig Schlaf, wenig Essen oder Schmerzen, jeweils verglichen mit den übrigen. */
+private fun dayPatterns(history: History, stress: List<StressPoint>, window: ClosedRange<LocalDate>): List<Pattern> {
+    val daily = history.dailyStress(window)
+    fun compare(kind: PatternKind, title: String, days: Map<LocalDate, Boolean>, text: String, skillId: String?): Pattern? {
+        val (hit, other) = daily.entries.filter { it.key in days }.partition { days.getValue(it.key) }
+        if (hit.size < TIMES || other.size < TIMES) return null
+        val more = hit.map { it.value }.average() - other.map { it.value }.average()
+        if (more < 1) return null
+        val points = oneDecimal(more).let { if (it == "1") "1 Punkt" else "$it Punkte" }
+        val dates = hit.map { it.key }.toSet()
+        return Pattern(kind, title, "$text war dein Stress im Schnitt $points höher.", skillId, stress.map { it.at }.filter { it.toLocalDate() in dates })
+    }
+    return listOfNotNull(
+        compare(PatternKind.SLEEP, "Kurze Nächte", history.nights.mapValues { it.value == Sleep.SHORT }, "Nach Nächten unter 6 Stunden", SKILL_FOR["Schlaf"]),
+        compare(PatternKind.FOOD, "Wenig gegessen", history.hungry, "An Tagen, an denen du bis nachmittags kaum gegessen hast,", null),
+        compare(PatternKind.PAIN, "Schmerzen oder Krankheit", history.pain, "An Tagen mit Schmerzen oder Krankheit", null),
     )
 }
 

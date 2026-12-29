@@ -1,6 +1,6 @@
 # Stress-App
 
-Android-App, die tagsüber nach dem Stress fragt (0 bis 10) und passende Skills vorschlägt.
+Android-App, die tagsüber nach dem Stress fragt (eigene Zahl von 0 bis 10 und sechs kurze Fragen) und passende Skills vorschlägt.
 
 - Alle Daten bleiben verschlüsselt auf dem Handy. Die App hat keine Internet-Berechtigung.
 - Stimme und Musik liegen in der App (künstlich erzeugt, Stimme: Supertonic 3).
@@ -10,6 +10,7 @@ Android-App, die tagsüber nach dem Stress fragt (0 bis 10) und passende Skills 
 
 - Unten vier Bereiche: Heute, Tagebuch, Skills, Woche. Seitlich wischen wechselt, Abläufe schließen nach unten. Jede Geste gibt es auch als Knopf (`NavigationTest`).
 - `Screen.kt` listet alle Bildschirme, `AppViewModel` entscheidet, welcher kommt. Die Bildschirme stehen in `DayScreens`, `DiaryScreens`, `SkillScreens`, `WeekScreens` und `OptionScreens`.
+- `domain/Survey.kt` berechnet aus den Antworten das Level, `domain/Reason.kt` ordnet Gründen Skills zu, `domain/Box.kt` wählt Gegenstände aus der Skill-Box.
 - Muster und Wochenrückblick sind feste Regeln in `domain/` ohne Android, das Sprachmodell liest nur Tagebucheinträge.
 - Erinnerungen: Fragen tagsüber, Abendkarte um 19:30 Uhr, Rückblick sonntags um 18 Uhr, Ruhe von 20 bis 7 Uhr. Auf dem Sperrbildschirm steht nur neutraler Text.
 
@@ -33,9 +34,15 @@ Die Bilder liegen danach in `app/build/bilder`: hell, dunkel und mit 200 % Schri
 
 Schrift: Figtree, SIL Open Font License 1.1 (`FIGTREE-LIZENZ.txt`).
 
+## Abfrage und Level
+
+- Ab einer eigenen Zahl von 7 startet die Skillskette ohne weitere Fragen. Sonst folgt je eine Frage zu sechs Bereichen. Level = Summe der drei stärksten Antworten (je 0 bis 4) / 12 × 10, gerundet. Steht 7 fest, entfällt der Rest.
+- Eigene Zahl und Level stehen getrennt in `CheckIn`. Ob eine Übung geholfen hat, misst die App nur an der eigenen Zahl, alles andere nutzt `CheckIn.value`.
+- Fragen und Rechenweg sind selbst erdacht, nicht wissenschaftlich geprüft und keine Diagnose. Wortlaut aus ASRS, BSL-23 oder DSS-4 gehört nicht in dieses Repository.
+
 ## Einträge und Updates
 
-Jede Änderung an den Tabellen in `data/Db.kt` braucht eine neue Version samt Migration. `MigrationTest` und auf dem Emulator `UpdateTest` bauen die Datenbank von Version 1 nach und prüfen, dass nach dem Update jeder Eintrag noch da ist. Die Dateien unter `app/schemas` gehören deshalb ins Repository.
+Jede Änderung an den Tabellen in `data/Db.kt` braucht eine neue Version samt Migration. `MigrationTest` und auf dem Emulator `UpdateTest` bauen die Datenbanken früherer Versionen nach und prüfen, dass nach dem Update jeder Eintrag noch da ist. Die Dateien unter `app/schemas` gehören deshalb ins Repository.
 
 ## Themenerkennung
 

@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
+import de.stressapp.domain.Sense
 
 /** Linien-Symbole aus dem freigegebenen Entwurf. */
 object Icons {
@@ -36,6 +37,18 @@ object Icons {
     val Mute = line("M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5")
     val moods = listOf("M8 16.5q4-4 8 0", "M8 16q4-2 8 0", "M8 15.5h8", "M8 15q4 2 8 0", "M8 14.5q4 4 8 0")
         .map { line("M2.5 12a9.5 9.5 0 1 0 19 0a9.5 9.5 0 1 0 -19 0M9 9.5v.5M15 9.5v.5$it") }
+
+    val Box = line("M3 8l9-4 9 4v9l-9 4-9-4zM3 8l9 4 9-4M12 12v9")
+    private val nose = line("M13 3v7l4 6a2.5 2.5 0 0 1-2.500 3.500q-1.500 1.500-3.500 1.500t-3.500-2M8.500 16h.01")
+    private val cup = line("M5 9h11v6a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 11h2a2.500 2.500 0 0 1 0 5h-2M8 3v3M12 3v3")
+
+    fun sense(sense: Sense): ImageVector = when (sense) {
+        Sense.TOUCH -> skill("muskeln")
+        Sense.SMELL -> nose
+        Sense.TASTE -> cup
+        Sense.HEAR -> Sound
+        Sense.SEE -> skill("fuenf-sinne")
+    }
 
     private val skills = mapOf(
         "kaltes-wasser" to line("M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z"),

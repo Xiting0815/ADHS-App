@@ -27,7 +27,7 @@ class DiaryTest {
     private val dao = db.dao()
     private fun ms(day: Int, hour: Int) = LocalDateTime.of(2026, 12, day, hour, 0).atZone(zone).toInstant().toEpochMilli()
 
-    private suspend fun history() = historyOf(dao.checkInsSince(0).first(), dao.runs().first(), dao.diarySince(0).first(), dao.themes().first(), dao.evenings().first(), zone)
+    private suspend fun history() = historyOf(dao.checkInsSince(0).first(), dao.runs().first(), dao.diarySince(0).first(), dao.themes().first(), dao.evenings().first(), dao.dayNotes().first(), zone)
 
     @After fun close() = db.close()
 
@@ -89,5 +89,32 @@ class DiaryTest {
         dao.upsert(ChainAnalysis(checkIn, at = ms(28, 15), trigger = "Anruf"))
         dao.upsert(ChainAnalysis(checkIn, at = ms(28, 16), trigger = "Anruf", exit = "Rausgehen"))
         assertEquals("Rausgehen", dao.analyses().first().single().exit)
+    }
+
+    @Test fun `es gilt das Level, ausser die eigene Zahl passte besser`() = runBlocking {
+        dao.insert(CheckIn(at = ms(28, 8), stress = 3, level = 7))
+        dao.insert(CheckIn(at = ms(28, 10), stress = 3, level = 7, ownCounts = true))
+        dao.insert(CheckIn(at = ms(28, 12), stress = 5))
+        dao.insert(CheckIn(at = ms(28, 14), stress = 6, level = 8, triggers = "Sport oder Vorfreude"))
+        assertEquals(listOf(7 to true, 3 to false, 5 to false), history().stress.map { it.stress to it.computed })
+    }
+
+    @Test fun `Schlaf vom Morgen gilt, bis die Abendkarte etwas anderes sagt`() = runBlocking {
+        val day = LocalDate.of(2026, 12, 28)
+        dao.upsert(DayNote(day.toEpochDay(), sleep = Sleep.SHORT.name, hungry = true, pain = false))
+        assertEquals(mapOf(day to Sleep.SHORT), history().nights)
+        assertEquals(mapOf(day to true) to mapOf(day to false), history().hungry to history().pain)
+        dao.upsert(EveningCard(day.toEpochDay(), sleep = Sleep.NORMAL.name))
+        assertEquals(mapOf(day to Sleep.NORMAL), history().nights)
+        dao.upsert(EveningCard(day.toEpochDay()))
+        assertEquals("eine leere Abendkarte löscht nichts", mapOf(day to Sleep.SHORT), history().nights)
+    }
+
+    @Test fun `eigene und vorgegebene Gegenstaende lassen sich aus der Box lesen`() {
+        assertEquals("Igelball", BoxItem("box:igelball", "BAG", true).packed()?.thing?.name)
+        assertEquals("Murmel", BoxItem("box:eigen-1", "HOME", name = "Murmel", sense = "TOUCH", strength = "MILD").packed()?.thing?.name)
+        val gone = BoxItem("box:eigen-1", null, name = "Murmel", sense = "TOUCH", strength = "MILD")
+        assertNull(gone.packed())
+        assertEquals("der Name bleibt für alte Durchgänge", "Murmel", gone.thing()?.name)
     }
 }

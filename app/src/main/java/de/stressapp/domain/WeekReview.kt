@@ -51,7 +51,8 @@ fun weekReview(history: History, day: LocalDate, muted: Set<String> = emptySet()
         },
         headline = headline(history.dailyStress(week)),
         mean = mean(history, from),
-        previousMean = mean(history, from.minusWeeks(1)),
+        // Selbst angegebene und berechnete Werte lassen sich nicht vergleichen.
+        previousMean = mean(history, from.minusWeeks(1)).takeIf { computed(history, from) == computed(history, from.minusWeeks(1)) },
         mood = mood(history, from),
         pattern = shown.firstOrNull(),
         helped = helped(history.runs.filter { it.at.toLocalDate() in week }.map { it.outcome }),
@@ -61,6 +62,8 @@ fun weekReview(history: History, day: LocalDate, muted: Set<String> = emptySet()
 
 private fun mean(history: History, from: LocalDate): Double? =
     history.dailyStress(from..from.plusDays(6)).values.takeIf { it.isNotEmpty() }?.average()
+
+private fun computed(history: History, from: LocalDate) = history.stress.any { it.computed && it.at.toLocalDate() in from..from.plusDays(6) }
 
 /** Bei Gleichstand zählt die schlechtere Stimmung. */
 private fun usualMood(points: List<StressPoint>): Int? =

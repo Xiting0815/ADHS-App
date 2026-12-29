@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.Density
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
+import de.stressapp.data.AppDao
 import de.stressapp.data.AppDatabase
 import de.stressapp.data.ChainAnalysis
 import de.stressapp.data.CheckIn
@@ -24,6 +25,7 @@ import de.stressapp.data.DiaryEntry
 import de.stressapp.data.DiaryItem
 import de.stressapp.data.EveningCard
 import de.stressapp.data.SkillRun
+import de.stressapp.domain.Place
 import de.stressapp.llm.CrisisSigns
 import de.stressapp.llm.EntryReader
 import de.stressapp.llm.LanguageModel
@@ -71,6 +73,7 @@ class ScreensTest(private val name: String, private val mode: Mode, private val 
         val clock = AppViewModelTest.MutableClock(ZonedDateTime.of(2026, 12, 29, 14, 2, 0, 0, ZoneId.of("Europe/Berlin")))
         db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java)
             .allowMainThreadQueries().setQueryExecutor { it.run() }.setTransactionExecutor { it.run() }.build()
+        dao = db.dao()
         val vm = AppViewModel(db.dao(), AppViewModelTest.FakeAlarms(), clock, EntryReader(model))
         if (name != "01-einfuehrung") {
             if (name in EMPTY) Unit else fill(clock.now)
@@ -164,38 +167,71 @@ class ScreensTest(private val name: String, private val mode: Mode, private val 
         /** Erster Tag: noch keine Einträge. */
         private val EMPTY = setOf("01-einfuehrung", "03-heute-leer", "31-tagebuch-leer", "51-woche-leer")
 
-        private fun AppViewModel.playChain() { enterStress(8); startChainSkill(); acceptCaution() }
+        private fun AppViewModel.playChain() { quick(8); startChainSkill(); acceptCaution() }
         private fun AppViewModel.entry(text: String) { write(); editDraft(0, text); saveEntry() }
         private fun AppViewModel.eveningTo(page: Int) { openEvening(); editEvening { it.copy(urge = 3) }; repeat(page) { nextEveningPage() } }
-        private fun AppViewModel.peak() { enterStress(4); goHome(); openAnalysis(state.value.peak!!.id) }
+        private fun AppViewModel.peak() { quick(4); goHome(); openAnalysis(state.value.peak!!.id) }
+
+        private fun AppViewModel.fillBox() {
+            pack("box:igelball", Place.BAG); triedThing("box:igelball")
+            pack("box:gummiband", Place.BAG); triedThing("box:gummiband")
+            pack("box:foto", Place.HOME); messageShown()
+        }
+        /** Zwei Wochen, in denen das Level regelmäßig höher lag. */
+        private fun AppViewModel.levels() = runBlocking {
+            for (day in 14 downTo 0) repeat(3) { dao!!.insert(CheckIn(at = state.value.now.minusDays(day.toLong()).withHour(9 + it).toInstant().toEpochMilli(), stress = 3, level = 5, answers = "2,2,2,-,0,0", version = (day + it) % 3, tookMs = 47_000)) }
+            refresh()
+        }
+        private var dao: AppDao? = null
 
         private val screens: List<Pair<String, AppViewModel.() -> Unit>> = listOf(
             "01-einfuehrung" to {},
             "02-heute" to {},
             "03-heute-leer" to {},
-            "04-heute-eingetragen" to { enterStress(4); goHome() },
-            "05-heute-nachfrage" to { enterStress(5); startSuggested("muskeln"); finishPlayer(true); goHome() },
+            "04-heute-eingetragen" to { quick(4); goHome() },
+            "05-heute-nachfrage" to { quick(5); startSuggested("muskeln"); finishPlayer(true); goHome() },
             "06-heute-abend" to {},
             "07-stress" to { askStress() },
-            "08-stimmung" to { enterStress(2) },
-            "09-gespeichert" to { enterStress(2); setMood(3) },
-            "10-zahl-aendern" to { enterStress(2); changeStress() },
-            "11-vorschlag" to { enterStress(5) },
-            "12-uebung" to { enterStress(5); startSuggested("muskeln"); tick(12_000) },
-            "13-atmen" to { enterStress(5); startSuggested("ausatmen"); tick(5_000) },
-            "14-gefuehl" to { enterStress(5); startSuggested("gefuehl-benennen"); answer("Wut"); answer("Scham") },
-            "15-warten" to { enterStress(5); startSuggested("gefuehl-benennen"); answer("Wut"); nextStep(); answer("stark"); nextStep(); nextStep(); nextStep() },
-            "16-danach" to { enterStress(5); startSuggested("muskeln"); finishPlayer(true); openAfter(8) },
-            "17-ergebnis" to { enterStress(5); startSuggested("muskeln"); finishPlayer(true); openAfter(8); enterAfter(3) },
+            "08-stimmung" to { quick(2) },
+            "09-gespeichert" to { quick(2); setMood(3) },
+            "10-zahl-aendern" to { quick(2); changeStress() },
+            "11-vorschlag" to { quick(5) },
+            "12-uebung" to { quick(5); startSuggested("muskeln"); tick(12_000) },
+            "13-atmen" to { quick(5); startSuggested("ausatmen"); tick(5_000) },
+            "14-gefuehl" to { quick(5); startSuggested("gefuehl-benennen"); answer("Wut"); answer("Scham") },
+            "15-warten" to { quick(5); startSuggested("gefuehl-benennen"); answer("Wut"); nextStep(); answer("stark"); nextStep(); nextStep(); nextStep() },
+            "16-danach" to { quick(5); startSuggested("muskeln"); finishPlayer(true); openAfter(8) },
+            "17-ergebnis" to { quick(5); startSuggested("muskeln"); finishPlayer(true); openAfter(8); enterAfter(3) },
             "18-geuebt" to { startPractice("stop"); finishPlayer(true) },
-            "20-kette" to { enterStress(8) },
-            "21-vorsicht" to { enterStress(8); startChainSkill() },
+            "70-frage" to { enterStress(3) },
+            "71-frage-spaeter" to { enterStress(3); answers(1, 0, 2); back() },
+            "72-vergleich" to { enterStress(3); answers(2, 3, 1, 3) },
+            "73-vergleich-niedriger" to { enterStress(6); answers(1, 0, 0, 1, 0, 1) },
+            "74-zusatzfrage" to { enterStress(3); answers(1, 0, 0, 1, 0, 2) },
+            "75-grund" to { enterStress(5); answers(2, 2, 0, 3, 0, 1); answerNote(null); toggleTrigger("Ablehnung oder Kritik") },
+            "76-vorschlag-grund" to { enterStress(5); answers(2, 2, 0, 3, 0, 1); answerNote(null); toggleTrigger("Zu viele Reize"); finishReasons(true) },
+            "77-vorschlag-abstand" to { enterStress(2); answers(0, 1, 0, 0, 3, 1) },
+            "78-gespeichert-level" to { enterStress(3); answers(1, 0, 0, 1, 0, 2); answerNote(null); setMood(3) },
+            "79-heute-level" to { enterStress(3); numberOnlyToday(); goHome(); messageShown() },
+            "80-level-info" to { levels(); open(Screen.Options); open(Screen.LevelInfo) },
+            "81-woche-anpassung" to { levels(); openWeek() },
+            "82-box-leer" to { selectTab(Screen.Skills); open(Screen.Box) },
+            "83-box" to { fillBox(); selectTab(Screen.Skills); open(Screen.Box) },
+            "84-gegenstand" to { pack("box:kuehlpack", Place.HOME); open(Screen.Box); open(Screen.BoxThing("box:kuehlpack")) },
+            "85-gegenstand-genutzt" to { fillBox(); open(Screen.Box); open(Screen.BoxThing("box:igelball")) },
+            "86-eigenes" to { open(Screen.Box); open(Screen.OwnThing) },
+            "87-kette-gegenstand" to { fillBox(); quick(8); otherChainSkill() },
+            "88-vorschlag-gegenstand" to { fillBox(); quick(5) },
+            "89-skills-mit-box" to { fillBox(); selectTab(Screen.Skills) },
+            "90-kette-aendern-box" to { fillBox(); selectTab(Screen.Skills); open(Screen.ChainEdit) },
+            "20-kette" to { quick(8) },
+            "21-vorsicht" to { quick(8); startChainSkill() },
             "22-kaltes-wasser" to { playChain(); tick(20_000) },
             "23-nach-kette" to { playChain(); finishPlayer(true) },
             "24-kette-hoch" to { playChain(); finishPlayer(true); enterChainAfter(7) },
             "25-kette-ruhiger" to { playChain(); finishPlayer(true); enterChainAfter(4) },
-            "26-schluss" to { enterStress(8); otherChainSkill(); otherChainSkill(); otherChainSkill(); toggleTrigger("Zeitdruck"); setMood(1) },
-            "30-tagebuch" to { enterStress(4); selectTab(Screen.Diary) },
+            "26-schluss" to { quick(8); otherChainSkill(); otherChainSkill(); otherChainSkill(); toggleTrigger("Zeitdruck oder Überforderung"); setMood(1) },
+            "30-tagebuch" to { quick(4); selectTab(Screen.Diary) },
             "31-tagebuch-leer" to { selectTab(Screen.Diary) },
             "32-schreiben" to { write() },
             "33-schreiben-2" to { write(); editDraft(0, "Freund hat abgesagt."); nextWritePage(); editDraft(1, "Dachte, ich bin egal.") },

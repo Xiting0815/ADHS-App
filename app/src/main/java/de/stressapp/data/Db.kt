@@ -1,6 +1,7 @@
 package de.stressapp.data
 
 import androidx.room.AutoMigration
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -13,7 +14,10 @@ import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
+import de.stressapp.domain.Place
+import de.stressapp.domain.Sense
 import de.stressapp.domain.Sleep
+import de.stressapp.domain.Strength
 import kotlinx.coroutines.flow.Flow
 
 /** Zeiten sind Millisekunden seit 1970. */
@@ -28,6 +32,16 @@ data class CheckIn(
     val triggers: String = "",
     /** Zu diesem Eintrag hat die App Übungen vorgeschlagen. */
     val suggested: Boolean = false,
+    /** Aus den Fragen berechnet, 0 bis 10. Null ohne oder mit zu wenigen Antworten. */
+    val level: Int? = null,
+    /** Zahl und Level lagen weit auseinander, und die eigene Zahl passte besser. */
+    @ColumnInfo(defaultValue = "0") val ownCounts: Boolean = false,
+    /** Antworten 0 bis 4 in der Reihenfolge der Bereiche, „-“ für ausgelassen */
+    @ColumnInfo(defaultValue = "") val answers: String = "",
+    /** Gezeigte Fassung der Fragen */
+    val version: Int? = null,
+    /** Von der Zahl bis zur letzten Antwort */
+    val tookMs: Long? = null,
 )
 
 @Entity
@@ -94,6 +108,32 @@ data class ChainAnalysis(
     val prevention: String = "",
 )
 
+/** Was an einem Tag anfälliger gemacht hat. Jede Frage kommt höchstens einmal am Tag. */
+@Entity
+data class DayNote(
+    /** Tage seit 1970 */
+    @PrimaryKey val day: Long,
+    /** Name aus [Sleep] */
+    val sleep: String? = null,
+    /** Bis zum Nachmittag wenig gegessen */
+    val hungry: Boolean? = null,
+    val pain: Boolean? = null,
+)
+
+/** Ein Gegenstand in der Skill-Box. Name, Sinn und Stärke stehen nur bei eigenen Gegenständen. */
+@Entity
+data class BoxItem(
+    @PrimaryKey val id: String,
+    /** Name aus [Place], null, wenn er nicht mehr in der Box ist. Die Zeile bleibt, damit alte Durchgänge ihren Namen behalten. */
+    val place: String? = null,
+    val tried: Boolean = false,
+    val name: String = "",
+    /** Name aus [Sense] */
+    val sense: String = "",
+    /** Name aus [Strength] */
+    val strength: String = "",
+)
+
 @Entity
 data class Setting(@PrimaryKey val name: String, val value: String)
 
@@ -144,6 +184,14 @@ interface AppDao {
     @Query("SELECT * FROM ChainAnalysis WHERE checkInId = :checkInId") suspend fun analysis(checkInId: Long): ChainAnalysis?
     @Query("SELECT * FROM ChainAnalysis ORDER BY at") fun analyses(): Flow<List<ChainAnalysis>>
 
+    @Upsert suspend fun upsert(note: DayNote)
+    @Query("SELECT * FROM DayNote WHERE day = :day") suspend fun dayNote(day: Long): DayNote?
+    @Query("SELECT * FROM DayNote ORDER BY day") fun dayNotes(): Flow<List<DayNote>>
+
+    @Upsert suspend fun upsert(item: BoxItem)
+    @Query("SELECT * FROM BoxItem WHERE id = :id") suspend fun boxItem(id: String): BoxItem?
+    @Query("SELECT * FROM BoxItem ORDER BY id") fun boxItems(): Flow<List<BoxItem>>
+
     @Upsert suspend fun upsert(setting: Setting)
     @Query("SELECT value FROM Setting WHERE name = :name") suspend fun setting(name: String): String?
     @Query("SELECT * FROM Setting") fun settings(): Flow<List<Setting>>
@@ -157,9 +205,10 @@ interface AppDao {
     entities = [
         CheckIn::class, SkillRun::class, Reminder::class, Setting::class,
         DiaryEntry::class, EntryTheme::class, EveningCard::class, ChainAnalysis::class,
+        DayNote::class, BoxItem::class,
     ],
-    version = 2,
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    version = 3,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): AppDao

@@ -18,7 +18,7 @@ class PatternsTest {
     @Test fun `derselbe Ausloeser dreimal ab 7 in 14 Tagen ist ein Muster mit Belegen`() {
         val history = History(stress = listOf(stress(1, 8, "Ablehnung"), stress(5, 7, "Ablehnung"), stress(13, 9, "Ablehnung", "Streit")))
         val p = find(PatternKind.TRIGGER, history).single()
-        assertEquals("Ablehnung war in 14 Tagen 3 Mal der Auslöser, jedes Mal mit Stress ab 7.", p.text)
+        assertEquals("Ablehnung stand in 14 Tagen bei 3 von 3 hohen Werten dabei.", p.text)
         assertEquals("fakten-pruefen", p.skillId)
         assertEquals("Ablehnung", p.title)
         assertEquals(listOf(at(13), at(5), at(1)), p.evidence)
@@ -77,4 +77,42 @@ class PatternsTest {
 
     @Test fun `dauerhaft hoher Stress steht zuerst`() =
         assertEquals(PatternKind.HIGH, patterns(History(stress = (0L..3L).map { stress(it, 8, "Streit") }), today).first().kind)
+
+    @Test fun `alte und neue Bezeichnungen desselben Grundes zaehlen zusammen`() {
+        val history = History(stress = listOf(stress(1, 8, "Ablehnung"), stress(5, 7, "Ablehnung oder Kritik"), stress(9, 9, "Ablehnung oder Kritik"), stress(11, 9)))
+        val p = find(PatternKind.TRIGGER, history).single()
+        assertEquals("Ablehnung", p.title)
+        assertEquals("Ablehnung stand in 14 Tagen bei 3 von 4 hohen Werten dabei.", p.text)
+        val both = History(stress = listOf(stress(1, 8, "Zeitdruck", "Überforderung"), stress(2, 8, "Zeitdruck oder Überforderung")))
+        assertEquals("ein Eintrag zählt einmal", 0, find(PatternKind.TRIGGER, both).size)
+    }
+
+    @Test fun `Tage ohne richtiges Essen oder mit Schmerzen werden mit den uebrigen verglichen`() {
+        val days = (0L..5L).associate { today.minusDays(it) to (it < 3) }
+        val stress = (0L..5L).map { stress(it, if (it < 3) 6 else 4) }
+        assertEquals("An Tagen, an denen du bis nachmittags kaum gegessen hast, war dein Stress im Schnitt 2 Punkte höher.", find(PatternKind.FOOD, History(stress, hungry = days)).single().text)
+        assertEquals("An Tagen mit Schmerzen oder Krankheit war dein Stress im Schnitt 2 Punkte höher.", find(PatternKind.PAIN, History(stress, pain = days)).single().text)
+        assertEquals(0, find(PatternKind.PAIN, History(stress, pain = days - today)).size)
+    }
+
+    @Test fun `zu jedem Grund gibt es passende Skills`() {
+        assertEquals(listOf("stop", "fakten-pruefen"), Reason.QUARREL.skillIds)
+        Reason.entries.filter { it != Reason.EXCITED }.flatMap { it.skillIds }.forEach { SkillCatalog[it] }
+        assertEquals(emptyList<String>(), Reason.EXCITED.skillIds)
+        assertTrue("Kommas trennen gespeicherte Gründe", Reason.entries.none { "," in it.label })
+    }
+
+    @Test fun `nur Sport oder Vorfreude zaehlt nicht als Stress, zusammen mit Streit schon`() {
+        assertTrue(noStress(listOf("Sport oder Vorfreude")))
+        assertEquals(false, noStress(listOf("Sport oder Vorfreude", "Streit")))
+        assertEquals(false, noStress(emptyList()))
+    }
+
+    @Test fun `passende Skills zum Grund stehen vorn, ausser sie haben nie geholfen`() {
+        assertEquals(listOf("stop", "fakten-pruefen"), suggestFor(listOf("stop", "fakten-pruefen"), SkillCatalog.calm, emptyList()))
+        assertEquals("nicht-bewerten", suggestFor(listOf("nicht-bewerten"), SkillCatalog.calm, emptyList()).first())
+        val useless = List(3) { Outcome("ausatmen", 5, 5) }
+        assertEquals("gefuehl-benennen", suggestFor(listOf("ausatmen"), SkillCatalog.calm, useless).first())
+        assertEquals(2, suggestFor(listOf("ausatmen"), SkillCatalog.calm, useless).size)
+    }
 }
