@@ -6,6 +6,9 @@ import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -93,13 +96,14 @@ class SmokeTest {
         tap("Igelball")
         tap("In der Tasche")
         tap("Ausprobiert, tut gut")
+        // Der Hinweis kommt erst nach dem Speichern und liegt dann zehn Sekunden über den unteren Zeilen.
+        compose.waitUntilAtLeastOneExists(hasText("Rückgängig"), WAIT)
         compose.waitUntilAtLeastOneExists(hasText("Ausprobiert. Ob es dir", substring = true), WAIT)
         repeat(2) {
             compose.waitForIdle()
             compose.onNodeWithContentDescription("Zurück").performClick()
         }
         compose.waitUntilAtLeastOneExists(hasText("Igelball aus der Skill-Box"), WAIT)
-        // Der Hinweis mit „Rückgängig“ liegt zehn Sekunden über den unteren Zeilen.
         compose.waitUntilDoesNotExist(hasText("Rückgängig"), WAIT)
         tap("STOP")
         tap("Üben, 1 Minute")
@@ -141,7 +145,10 @@ class SmokeTest {
 
     private fun tap(text: String) {
         val button = hasText(text) and hasClickAction()
-        compose.waitUntilAtLeastOneExists(button, WAIT)
+        try { compose.waitUntilAtLeastOneExists(button, WAIT) } catch (e: ComposeTimeoutException) {
+            val shown = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes().map { it.config.getOrNull(SemanticsProperties.Text) ?: it.config.getOrNull(SemanticsProperties.ContentDescription) }
+            throw AssertionError("„$text“ fehlt. Zu sehen: $shown", e)
+        }
         // Beim Bildschirmwechsel stehen alter und neuer Bildschirm kurz übereinander.
         compose.waitForIdle()
         val node = compose.onNode(button)
