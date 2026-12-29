@@ -99,6 +99,8 @@ class SmokeTest {
             compose.onNodeWithContentDescription("Zurück").performClick()
         }
         compose.waitUntilAtLeastOneExists(hasText("Igelball aus der Skill-Box"), WAIT)
+        // Der Hinweis mit „Rückgängig“ liegt zehn Sekunden über den unteren Zeilen.
+        compose.waitUntilDoesNotExist(hasText("Rückgängig"), WAIT)
         tap("STOP")
         tap("Üben, 1 Minute")
         compose.waitUntilAtLeastOneExists(hasText("Stehen bleiben"), WAIT)
