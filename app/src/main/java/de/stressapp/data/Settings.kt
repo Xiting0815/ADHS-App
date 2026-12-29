@@ -1,0 +1,45 @@
+package de.stressapp.data
+
+import de.stressapp.domain.ReminderPlan
+import de.stressapp.domain.SkillCatalog
+import java.time.LocalDate
+
+data class Settings(
+    val welcomed: Boolean = false,
+    val intervalHours: Int = 2,
+    val pausedOn: LocalDate? = null,
+    val chain: List<String> = SkillCatalog.defaultChain,
+    val person: String = "",
+    val cautionsSeen: Set<String> = emptySet(),
+    /** Stimme und Musik während der Übungen */
+    val sound: Boolean = true,
+) {
+    val plan get() = ReminderPlan(intervalHours, pausedOn)
+
+    fun toRows(): List<Setting> = listOf(
+        Setting("welcomed", welcomed.toString()),
+        Setting("intervalHours", intervalHours.toString()),
+        Setting("pausedOn", pausedOn?.toString().orEmpty()),
+        Setting("chain", chain.joinToString(",")),
+        Setting("person", person),
+        Setting("cautionsSeen", cautionsSeen.joinToString(",")),
+        Setting("sound", sound.toString()),
+    )
+
+    companion object {
+        fun from(rows: List<Setting>): Settings {
+            val m = rows.associate { it.name to it.value }
+            fun list(key: String) = m[key]?.split(",")?.filter(String::isNotEmpty)
+            val default = Settings()
+            return Settings(
+                welcomed = m["welcomed"].toBoolean(),
+                intervalHours = m["intervalHours"]?.toIntOrNull() ?: default.intervalHours,
+                pausedOn = m["pausedOn"]?.takeIf(String::isNotEmpty)?.let(LocalDate::parse),
+                chain = list("chain")?.filter { id -> SkillCatalog.all.any { it.id == id } }?.takeIf { it.isNotEmpty() } ?: default.chain,
+                person = m["person"].orEmpty(),
+                cautionsSeen = list("cautionsSeen").orEmpty().toSet(),
+                sound = m["sound"]?.toBoolean() ?: default.sound,
+            )
+        }
+    }
+}

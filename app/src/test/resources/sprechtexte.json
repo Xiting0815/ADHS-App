@@ -1,0 +1,702 @@
+[
+ {
+  "datei": "kaltes_wasser_01_titel.ogg",
+  "text": "Luft holen",
+  "skill": "kaltes-wasser",
+  "schritt": 1,
+  "schrittdauer_s": 10
+ },
+ {
+  "datei": "kaltes_wasser_01_text.ogg",
+  "text": "Beug dich über das Wasser und hol Luft. Oder nimm das Kühlpack in die Hand.",
+  "skill": "kaltes-wasser",
+  "schritt": 1,
+  "schrittdauer_s": 10
+ },
+ {
+  "datei": "kaltes_wasser_02_titel.ogg",
+  "text": "Gesicht kühlen",
+  "skill": "kaltes-wasser",
+  "schritt": 2,
+  "schrittdauer_s": 30
+ },
+ {
+  "datei": "kaltes_wasser_02_text.ogg",
+  "text": "Tauch das Gesicht ein. Brauchst du Luft, komm hoch und tauch noch einmal ein.",
+  "skill": "kaltes-wasser",
+  "schritt": 2,
+  "schrittdauer_s": 30
+ },
+ {
+  "datei": "kaltes_wasser_03_titel.ogg",
+  "text": "Weiteratmen",
+  "skill": "kaltes-wasser",
+  "schritt": 3,
+  "schrittdauer_s": 20
+ },
+ {
+  "datei": "kaltes_wasser_03_text.ogg",
+  "text": "Richte dich auf. Atme ruhig weiter und spür, wie sich dein Gesicht anfühlt.",
+  "skill": "kaltes-wasser",
+  "schritt": 3,
+  "schrittdauer_s": 20
+ },
+ {
+  "datei": "bewegen_01_titel.ogg",
+  "text": "Schnell gehen",
+  "skill": "bewegen",
+  "schritt": 1,
+  "schrittdauer_s": 40
+ },
+ {
+  "datei": "bewegen_01_text.ogg",
+  "text": "Geh schnell auf der Stelle und nimm die Arme mit.",
+  "skill": "bewegen",
+  "schritt": 1,
+  "schrittdauer_s": 40
+ },
+ {
+  "datei": "bewegen_02_titel.ogg",
+  "text": "Kniebeugen",
+  "skill": "bewegen",
+  "schritt": 2,
+  "schrittdauer_s": 30
+ },
+ {
+  "datei": "bewegen_02_text.ogg",
+  "text": "Mach Kniebeugen in deinem Tempo. Halt dich fest, wenn du magst.",
+  "skill": "bewegen",
+  "schritt": 2,
+  "schrittdauer_s": 30
+ },
+ {
+  "datei": "bewegen_03_titel.ogg",
+  "text": "Kurz ausschütteln",
+  "skill": "bewegen",
+  "schritt": 3,
+  "schrittdauer_s": 15
+ },
+ {
+  "datei": "bewegen_03_text.ogg",
+  "text": "Schüttel Arme und Beine aus.",
+  "skill": "bewegen",
+  "schritt": 3,
+  "schrittdauer_s": 15
+ },
+ {
+  "datei": "bewegen_04_titel.ogg",
+  "text": "Schnell gehen",
+  "skill": "bewegen",
+  "schritt": 4,
+  "schrittdauer_s": 40
+ },
+ {
+  "datei": "bewegen_04_text.ogg",
+  "text": "Noch einmal schnell gehen, Knie höher als vorhin.",
+  "skill": "bewegen",
+  "schritt": 4,
+  "schrittdauer_s": 40
+ },
+ {
+  "datei": "bewegen_05_titel.ogg",
+  "text": "Kniebeugen",
+  "skill": "bewegen",
+  "schritt": 5,
+  "schrittdauer_s": 30
+ },
+ {
+  "datei": "bewegen_05_text.ogg",
+  "text": "Letzte Runde Kniebeugen.",
+  "skill": "bewegen",
+  "schritt": 5,
+  "schrittdauer_s": 30
+ },
+ {
+  "datei": "bewegen_06_titel.ogg",
+  "text": "Auslaufen",
+  "skill": "bewegen",
+  "schritt": 6,
+  "schrittdauer_s": 25
+ },
+ {
+  "datei": "bewegen_06_text.ogg",
+  "text": "Geh langsamer. Lass den Atem von selbst ruhiger werden.",
+  "skill": "bewegen",
+  "schritt": 6,
+  "schrittdauer_s": 25
+ },
+ {
+  "datei": "ausatmen_01_titel.ogg",
+  "text": "Einatmen",
+  "skill": "ausatmen",
+  "schritt": 1,
+  "schrittdauer_s": 4
+ },
+ {
+  "datei": "ausatmen_01_text.ogg",
+  "text": "Durch die Nase ein.",
+  "skill": "ausatmen",
+  "schritt": 1,
+  "schrittdauer_s": 4
+ },
+ {
+  "datei": "ausatmen_02_titel.ogg",
+  "text": "Ausatmen",
+  "skill": "ausatmen",
+  "schritt": 2,
+  "schrittdauer_s": 6
+ },
+ {
+  "datei": "ausatmen_02_text.ogg",
+  "text": "Langsam durch den Mund aus.",
+  "skill": "ausatmen",
+  "schritt": 2,
+  "schrittdauer_s": 6
+ },
+ {
+  "datei": "muskeln_01_titel.ogg",
+  "text": "Hinsetzen",
+  "skill": "muskeln",
+  "schritt": 1,
+  "schrittdauer_s": 10
+ },
+ {
+  "datei": "muskeln_01_text.ogg",
+  "text": "Setz oder leg dich bequem hin. Atme einmal tief aus.",
+  "skill": "muskeln",
+  "schritt": 1,
+  "schrittdauer_s": 10
+ },
+ {
+  "datei": "muskeln_02_titel.ogg",
+  "text": "Fäuste anspannen",
+  "skill": "muskeln",
+  "schritt": 2,
+  "schrittdauer_s": 7
+ },
+ {
+  "datei": "muskeln_02_text.ogg",
+  "text": "Ball beide Hände zu Fäusten.",
+  "skill": "muskeln",
+  "schritt": 2,
+  "schrittdauer_s": 7
+ },
+ {
+  "datei": "muskeln_03_titel.ogg",
+  "text": "Loslassen",
+  "skill": "muskeln",
+  "schritt": 3,
+  "schrittdauer_s": 20
+ },
+ {
+  "datei": "muskeln_03_text.ogg",
+  "text": "Öffne die Hände. Spür, wie sie schwer werden.",
+  "skill": "muskeln",
+  "schritt": 3,
+  "schrittdauer_s": 20
+ },
+ {
+  "datei": "muskeln_04_titel.ogg",
+  "text": "Arme anspannen",
+  "skill": "muskeln",
+  "schritt": 4,
+  "schrittdauer_s": 7
+ },
+ {
+  "datei": "muskeln_04_text.ogg",
+  "text": "Beug die Arme und spann die Oberarme an.",
+  "skill": "muskeln",
+  "schritt": 4,
+  "schrittdauer_s": 7
+ },
+ {
+  "datei": "muskeln_05_titel.ogg",
+  "text": "Loslassen",
+  "skill": "muskeln",
+  "schritt": 5,
+  "schrittdauer_s": 20
+ },
+ {
+  "datei": "muskeln_05_text.ogg",
+  "text": "Lass die Arme sinken.",
+  "skill": "muskeln",
+  "schritt": 5,
+  "schrittdauer_s": 20
+ },
+ {
+  "datei": "muskeln_06_titel.ogg",
+  "text": "Schultern hochziehen",
+  "skill": "muskeln",
+  "schritt": 6,
+  "schrittdauer_s": 7
+ },
+ {
+  "datei": "muskeln_06_text.ogg",
+  "text": "Zieh die Schultern bis zu den Ohren.",
+  "skill": "muskeln",
+  "schritt": 6,
+  "schrittdauer_s": 7
+ },
+ {
+  "datei": "muskeln_07_titel.ogg",
+  "text": "Loslassen",
+  "skill": "muskeln",
+  "schritt": 7,
+  "schrittdauer_s": 20
+ },
+ {
+  "datei": "muskeln_07_text.ogg",
+  "text": "Lass sie fallen.",
+  "skill": "muskeln",
+  "schritt": 7,
+  "schrittdauer_s": 20
+ },
+ {
+  "datei": "muskeln_08_titel.ogg",
+  "text": "Gesicht anspannen",
+  "skill": "muskeln",
+  "schritt": 8,
+  "schrittdauer_s": 7
+ },
+ {
+  "datei": "muskeln_08_text.ogg",
+  "text": "Kneif die Augen zu und press die Lippen zusammen.",
+  "skill": "muskeln",
+  "schritt": 8,
+  "schrittdauer_s": 7
+ },
+ {
+  "datei": "muskeln_09_titel.ogg",
+  "text": "Loslassen",
+  "skill": "muskeln",
+  "schritt": 9,
+  "schrittdauer_s": 20
+ },
+ {
+  "datei": "muskeln_09_text.ogg",
+  "text": "Lass das Gesicht weich werden, auch den Kiefer.",
+  "skill": "muskeln",
+  "schritt": 9,
+  "schrittdauer_s": 20
+ },
+ {
+  "datei": "muskeln_10_titel.ogg",
+  "text": "Bauch anspannen",
+  "skill": "muskeln",
+  "schritt": 10,
+  "schrittdauer_s": 7
+ },
+ {
+  "datei": "muskeln_10_text.ogg",
+  "text": "Mach den Bauch hart. Atme flach weiter.",
+  "skill": "muskeln",
+  "schritt": 10,
+  "schrittdauer_s": 7
+ },
+ {
+  "datei": "muskeln_11_titel.ogg",
+  "text": "Loslassen",
+  "skill": "muskeln",
+  "schritt": 11,
+  "schrittdauer_s": 20
+ },
+ {
+  "datei": "muskeln_11_text.ogg",
+  "text": "Lass den Bauch los und atme aus.",
+  "skill": "muskeln",
+  "schritt": 11,
+  "schrittdauer_s": 20
+ },
+ {
+  "datei": "muskeln_12_titel.ogg",
+  "text": "Beine anspannen",
+  "skill": "muskeln",
+  "schritt": 12,
+  "schrittdauer_s": 7
+ },
+ {
+  "datei": "muskeln_12_text.ogg",
+  "text": "Streck die Beine und zieh die Zehen zu dir.",
+  "skill": "muskeln",
+  "schritt": 12,
+  "schrittdauer_s": 7
+ },
+ {
+  "datei": "muskeln_13_titel.ogg",
+  "text": "Loslassen",
+  "skill": "muskeln",
+  "schritt": 13,
+  "schrittdauer_s": 20
+ },
+ {
+  "datei": "muskeln_13_text.ogg",
+  "text": "Lass die Beine locker.",
+  "skill": "muskeln",
+  "schritt": 13,
+  "schrittdauer_s": 20
+ },
+ {
+  "datei": "muskeln_14_titel.ogg",
+  "text": "Nachspüren",
+  "skill": "muskeln",
+  "schritt": 14,
+  "schrittdauer_s": 8
+ },
+ {
+  "datei": "muskeln_14_text.ogg",
+  "text": "Bleib noch einen Moment so.",
+  "skill": "muskeln",
+  "schritt": 14,
+  "schrittdauer_s": 8
+ },
+ {
+  "datei": "fuenf_sinne_01_titel.ogg",
+  "text": "Sehen",
+  "skill": "fuenf-sinne",
+  "schritt": 1,
+  "schrittdauer_s": 60
+ },
+ {
+  "datei": "fuenf_sinne_01_text.ogg",
+  "text": "Such dir etwas aus und schau genau hin. Farbe, Form, Licht.",
+  "skill": "fuenf-sinne",
+  "schritt": 1,
+  "schrittdauer_s": 60
+ },
+ {
+  "datei": "fuenf_sinne_02_titel.ogg",
+  "text": "Hören",
+  "skill": "fuenf-sinne",
+  "schritt": 2,
+  "schrittdauer_s": 60
+ },
+ {
+  "datei": "fuenf_sinne_02_text.ogg",
+  "text": "Welches Geräusch ist am weitesten weg? Welches ist ganz nah?",
+  "skill": "fuenf-sinne",
+  "schritt": 2,
+  "schrittdauer_s": 60
+ },
+ {
+  "datei": "fuenf_sinne_03_titel.ogg",
+  "text": "Riechen",
+  "skill": "fuenf-sinne",
+  "schritt": 3,
+  "schrittdauer_s": 60
+ },
+ {
+  "datei": "fuenf_sinne_03_text.ogg",
+  "text": "Riech an etwas in deiner Nähe. Seife, Kaffee, dein Ärmel.",
+  "skill": "fuenf-sinne",
+  "schritt": 3,
+  "schrittdauer_s": 60
+ },
+ {
+  "datei": "fuenf_sinne_04_titel.ogg",
+  "text": "Schmecken",
+  "skill": "fuenf-sinne",
+  "schritt": 4,
+  "schrittdauer_s": 60
+ },
+ {
+  "datei": "fuenf_sinne_04_text.ogg",
+  "text": "Trink einen Schluck oder iss etwas Kleines. Achte nur auf den Geschmack.",
+  "skill": "fuenf-sinne",
+  "schritt": 4,
+  "schrittdauer_s": 60
+ },
+ {
+  "datei": "fuenf_sinne_05_titel.ogg",
+  "text": "Fühlen",
+  "skill": "fuenf-sinne",
+  "schritt": 5,
+  "schrittdauer_s": 60
+ },
+ {
+  "datei": "fuenf_sinne_05_text.ogg",
+  "text": "Nimm etwas in die Hand. Ist es glatt, rau, warm oder kalt?",
+  "skill": "fuenf-sinne",
+  "schritt": 5,
+  "schrittdauer_s": 60
+ },
+ {
+  "datei": "stop_01_titel.ogg",
+  "text": "Stehen bleiben",
+  "skill": "stop",
+  "schritt": 1,
+  "schrittdauer_s": 10
+ },
+ {
+  "datei": "stop_01_text.ogg",
+  "text": "Beweg dich nicht. Du musst gerade nichts tun.",
+  "skill": "stop",
+  "schritt": 1,
+  "schrittdauer_s": 10
+ },
+ {
+  "datei": "stop_02_titel.ogg",
+  "text": "Tief durchatmen",
+  "skill": "stop",
+  "schritt": 2,
+  "schrittdauer_s": 15
+ },
+ {
+  "datei": "stop_02_text.ogg",
+  "text": "Geh einen Schritt zurück. Atme ein und langsam aus.",
+  "skill": "stop",
+  "schritt": 2,
+  "schrittdauer_s": 15
+ },
+ {
+  "datei": "stop_03_titel.ogg",
+  "text": "Orientieren",
+  "skill": "stop",
+  "schritt": 3,
+  "schrittdauer_s": 20
+ },
+ {
+  "datei": "stop_03_text.ogg",
+  "text": "Was passiert gerade? Was fühlst du, was wollen die anderen, was sind Tatsachen?",
+  "skill": "stop",
+  "schritt": 3,
+  "schrittdauer_s": 20
+ },
+ {
+  "datei": "stop_04_titel.ogg",
+  "text": "Passend weitermachen",
+  "skill": "stop",
+  "schritt": 4,
+  "schrittdauer_s": 15
+ },
+ {
+  "datei": "stop_04_text.ogg",
+  "text": "Welcher nächste Schritt macht es nicht schlimmer?",
+  "skill": "stop",
+  "schritt": 4,
+  "schrittdauer_s": 15
+ },
+ {
+  "datei": "gefuehl_benennen_01_titel.ogg",
+  "text": "Welches Gefühl ist da?",
+  "skill": "gefuehl-benennen",
+  "schritt": 1,
+  "schrittdauer_s": null
+ },
+ {
+  "datei": "gefuehl_benennen_01_text.ogg",
+  "text": "Tipp alles an, was passt.",
+  "skill": "gefuehl-benennen",
+  "schritt": 1,
+  "schrittdauer_s": null
+ },
+ {
+  "datei": "gefuehl_benennen_02_titel.ogg",
+  "text": "Wie stark ist es?",
+  "skill": "gefuehl-benennen",
+  "schritt": 2,
+  "schrittdauer_s": null
+ },
+ {
+  "datei": "gefuehl_benennen_02_text.ogg",
+  "text": "Dein erster Eindruck reicht.",
+  "skill": "gefuehl-benennen",
+  "schritt": 2,
+  "schrittdauer_s": null
+ },
+ {
+  "datei": "gefuehl_benennen_03_titel.ogg",
+  "text": "Was war kurz davor?",
+  "skill": "gefuehl-benennen",
+  "schritt": 3,
+  "schrittdauer_s": null
+ },
+ {
+  "datei": "gefuehl_benennen_03_text.ogg",
+  "text": "Such den Moment, in dem es angefangen hat.",
+  "skill": "gefuehl-benennen",
+  "schritt": 3,
+  "schrittdauer_s": null
+ },
+ {
+  "datei": "gefuehl_benennen_04_titel.ogg",
+  "text": "Wo spürst du es?",
+  "skill": "gefuehl-benennen",
+  "schritt": 4,
+  "schrittdauer_s": null
+ },
+ {
+  "datei": "gefuehl_benennen_04_text.ogg",
+  "text": "Geh mit der Aufmerksamkeit einmal durch den Körper.",
+  "skill": "gefuehl-benennen",
+  "schritt": 4,
+  "schrittdauer_s": null
+ },
+ {
+  "datei": "fakten_pruefen_01_titel.ogg",
+  "text": "Welches Gefühl?",
+  "skill": "fakten-pruefen",
+  "schritt": 1,
+  "schrittdauer_s": null
+ },
+ {
+  "datei": "fakten_pruefen_01_text.ogg",
+  "text": "Gib ihm einen Namen und eine Stärke von 0 bis 10. Sag es dir leise vor.",
+  "skill": "fakten-pruefen",
+  "schritt": 1,
+  "schrittdauer_s": null
+ },
+ {
+  "datei": "fakten_pruefen_02_titel.ogg",
+  "text": "Was ist passiert?",
+  "skill": "fakten-pruefen",
+  "schritt": 2,
+  "schrittdauer_s": null
+ },
+ {
+  "datei": "fakten_pruefen_02_text.ogg",
+  "text": "Beschreib es so, wie eine Kamera es aufnehmen würde. Ohne „immer“, „nie“ und ohne Vermutungen.",
+  "skill": "fakten-pruefen",
+  "schritt": 2,
+  "schrittdauer_s": null
+ },
+ {
+  "datei": "fakten_pruefen_03_titel.ogg",
+  "text": "Was hast du gedeutet?",
+  "skill": "fakten-pruefen",
+  "schritt": 3,
+  "schrittdauer_s": null
+ },
+ {
+  "datei": "fakten_pruefen_03_text.ogg",
+  "text": "Zum Beispiel: „Sie hat nicht geantwortet“ ist passiert. „Ich bin ihr egal“ ist eine Deutung.",
+  "skill": "fakten-pruefen",
+  "schritt": 3,
+  "schrittdauer_s": null
+ },
+ {
+  "datei": "fakten_pruefen_04_titel.ogg",
+  "text": "Was könnte es noch sein?",
+  "skill": "fakten-pruefen",
+  "schritt": 4,
+  "schrittdauer_s": null
+ },
+ {
+  "datei": "fakten_pruefen_04_text.ogg",
+  "text": "Such mindestens zwei andere Erklärungen. Sie müssen nur möglich sein.",
+  "skill": "fakten-pruefen",
+  "schritt": 4,
+  "schrittdauer_s": null
+ },
+ {
+  "datei": "fakten_pruefen_05_titel.ogg",
+  "text": "Passt es zusammen?",
+  "skill": "fakten-pruefen",
+  "schritt": 5,
+  "schrittdauer_s": null
+ },
+ {
+  "datei": "fakten_pruefen_05_text.ogg",
+  "text": "Passen Gefühl und Stärke zu dem, was die Kamera gesehen hat?",
+  "skill": "fakten-pruefen",
+  "schritt": 5,
+  "schrittdauer_s": null
+ },
+ {
+  "datei": "wahrnehmen_01_titel.ogg",
+  "text": "Geräusche",
+  "skill": "wahrnehmen",
+  "schritt": 1,
+  "schrittdauer_s": 60
+ },
+ {
+  "datei": "wahrnehmen_01_text.ogg",
+  "text": "Hör zu, was von selbst zu dir kommt. Du musst nichts suchen.",
+  "skill": "wahrnehmen",
+  "schritt": 1,
+  "schrittdauer_s": 60
+ },
+ {
+  "datei": "wahrnehmen_02_titel.ogg",
+  "text": "Körper",
+  "skill": "wahrnehmen",
+  "schritt": 2,
+  "schrittdauer_s": 60
+ },
+ {
+  "datei": "wahrnehmen_02_text.ogg",
+  "text": "Wo berührt dein Körper den Stuhl oder den Boden? Was ist warm, was ist fest?",
+  "skill": "wahrnehmen",
+  "schritt": 2,
+  "schrittdauer_s": 60
+ },
+ {
+  "datei": "wahrnehmen_03_titel.ogg",
+  "text": "Gedanken",
+  "skill": "wahrnehmen",
+  "schritt": 3,
+  "schrittdauer_s": 60
+ },
+ {
+  "datei": "wahrnehmen_03_text.ogg",
+  "text": "Schau zu, wie Gedanken auftauchen und wieder gehen. Du musst keinem folgen.",
+  "skill": "wahrnehmen",
+  "schritt": 3,
+  "schrittdauer_s": 60
+ },
+ {
+  "datei": "nicht_bewerten_01_titel.ogg",
+  "text": "Welches Urteil?",
+  "skill": "nicht-bewerten",
+  "schritt": 1,
+  "schrittdauer_s": null
+ },
+ {
+  "datei": "nicht_bewerten_01_text.ogg",
+  "text": "Zum Beispiel: „Ich bin so blöd“ oder „Der ist unmöglich“.",
+  "skill": "nicht-bewerten",
+  "schritt": 1,
+  "schrittdauer_s": null
+ },
+ {
+  "datei": "nicht_bewerten_02_titel.ogg",
+  "text": "Was war zu sehen?",
+  "skill": "nicht-bewerten",
+  "schritt": 2,
+  "schrittdauer_s": null
+ },
+ {
+  "datei": "nicht_bewerten_02_text.ogg",
+  "text": "Ersetz das Urteil durch eine Beobachtung. „Ich habe den Termin vergessen.“",
+  "skill": "nicht-bewerten",
+  "schritt": 2,
+  "schrittdauer_s": null
+ },
+ {
+  "datei": "nicht_bewerten_03_titel.ogg",
+  "text": "Was fühlst du dabei?",
+  "skill": "nicht-bewerten",
+  "schritt": 3,
+  "schrittdauer_s": null
+ },
+ {
+  "datei": "nicht_bewerten_03_text.ogg",
+  "text": "Häng das Gefühl oder einen Wunsch an. „Das ärgert mich, ich will es mir aufschreiben.“",
+  "skill": "nicht-bewerten",
+  "schritt": 3,
+  "schrittdauer_s": null
+ },
+ {
+  "datei": "nicht_bewerten_04_titel.ogg",
+  "text": "Neuer Satz",
+  "skill": "nicht-bewerten",
+  "schritt": 4,
+  "schrittdauer_s": null
+ },
+ {
+  "datei": "nicht_bewerten_04_text.ogg",
+  "text": "Sag dir den neuen Satz einmal vor. Kommt das Urteil zurück, bemerk es und fang wieder an.",
+  "skill": "nicht-bewerten",
+  "schritt": 4,
+  "schrittdauer_s": null
+ }
+]

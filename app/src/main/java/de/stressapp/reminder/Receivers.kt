@@ -1,0 +1,79 @@
+package de.stressapp.reminder
+
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import de.stressapp.StressApp
+import de.stressapp.data.Reminder
+import de.stressapp.data.Settings
+import de.stressapp.domain.ReminderPlan
+import java.time.Duration
+import java.time.ZonedDateTime
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+/** Alles, was der Wecker oder ein Knopf in der Benachrichtigung auslöst. */
+class AlarmReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) = background(context) { app ->
+        val value = intent.getLongExtra(VALUE, 0)
+        val now = ZonedDateTime.now()
+        val plan = plan(app)
+        when (intent.action) {
+            ASK -> {
+                // Zuerst die nächste Frage planen, damit ein Fehler danach die Kette nicht abreißt.
+                app.alarms.reschedule(plan)
+                app.db.dao().upsert(Reminder(value, now.toInstant().toEpochMilli()))
+                val last = app.db.dao().lastCheckIn()?.at ?: 0
+                val justAnswered = now.toInstant().toEpochMilli() - last < RECENT_MS
+                if (!justAnswered) ask(context, plan, now)
+            }
+            SNOOZED -> ask(context, plan, now)
+            FOLLOW_UP -> if (app.db.dao().run(value)?.askAt != null && !ReminderPlan.isQuiet(now)) Notifications.followUp(context, value)
+            SNOOZE -> {
+                Notifications.cancelAsk(context)
+                plan.snooze(now)?.let(app.alarms::snooze)
+            }
+            SKIP -> Notifications.cancelAsk(context)
+        }
+    }
+
+    private fun ask(context: Context, plan: ReminderPlan, now: ZonedDateTime) {
+        if (ReminderPlan.isQuiet(now) || plan.pausedOn == now.toLocalDate()) return
+        val evening = now.toLocalDate().atTime(20, 0).atZone(now.zone)
+        val end = minOf(plan.next(now), evening)
+        Notifications.ask(context, Duration.between(now, end).toMillis(), plan.snooze(now) != null)
+    }
+
+    companion object {
+        const val ASK = "de.stressapp.ASK"
+        const val SNOOZED = "de.stressapp.SNOOZED"
+        const val FOLLOW_UP = "de.stressapp.FOLLOW_UP"
+        const val SNOOZE = "de.stressapp.SNOOZE"
+        const val SKIP = "de.stressapp.SKIP"
+        private const val VALUE = "value"
+        private const val RECENT_MS = 30 * 60_000L
+
+        /** Gleiche Aktion = gleicher Wecker: ein neuer ersetzt den alten. */
+        fun pending(context: Context, action: String, value: Long = 0): PendingIntent = PendingIntent.getBroadcast(
+            context, 0,
+            Intent(context, AlarmReceiver::class.java).setAction(action).putExtra(VALUE, value),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+    }
+}
+
+/** Android löscht Wecker beim Neustart. Auch nach Update, Zeitumstellung und Reise neu planen. */
+class RescheduleReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) = background(context) { app ->
+        if (Settings.from(app.db.dao().settings().first()).welcomed) app.alarms.reschedule(plan(app))
+    }
+}
+
+private suspend fun plan(app: StressApp) = Settings.from(app.db.dao().settings().first()).plan
+
+private fun BroadcastReceiver.background(context: Context, work: suspend (StressApp) -> Unit) {
+    val app = context.applicationContext as StressApp
+    val result = goAsync()
+    app.scope.launch { try { work(app) } finally { result.finish() } }
+}

@@ -1,0 +1,7 @@
+<resources>
+    <color name="ic_bg">#0F4A50</color>
+    <style name="Theme.StressApp" parent="android:Theme.DeviceDefault.DayNight" >
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+</resources>
