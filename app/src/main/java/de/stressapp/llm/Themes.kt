@@ -1,14 +1,14 @@
 package de.stressapp.llm
 
 /** Feste Liste. Das Modell darf nur daraus wählen. */
-enum class Theme(val label: String, val hint: String, val stems: List<String>) {
-    ABLEHNUNG("Ablehnung", "zurückgewiesen, übergangen, ignoriert", listOf("übergangen", "ignoriert", "abgelehnt", "ablehn", "ausgeschlossen", "abgesagt", "egal bin")),
-    STREIT("Streit", "Konflikt mit einer anderen Person", listOf("streit", "gestritten", "angeschrien", "gezofft", "krach")),
-    GRUEBELN("Grübeln", "Gedanken kreisen immer wieder", listOf("grübel", "gedanken kreis", "nicht abschalten", "immer wieder durch den kopf", "ständig dran denken")),
-    UEBERFORDERUNG("Überforderung", "zu viel auf einmal, nicht hinterherkommen, aufschieben", listOf("überforder", "zu viel", "nicht hinterher", "geschafft hab ich nichts", "aufgeschoben", "chaos")),
-    SCHLAF("Schlaf", "zu wenig oder schlecht geschlafen", listOf("geschlafen", "schlaf", "wach gelegen", "müde")),
-    ALLEINSEIN("Alleinsein", "einsam oder verlassen", listOf("allein", "einsam", "niemand da", "verlassen")),
-    SELBSTABWERTUNG("Selbstabwertung", "hartes Urteil über sich selbst", listOf("ich bin so blöd", "versager", "ich kann nichts", "hasse mich", "dumm von mir", "wertlos")),
+enum class Theme(val label: String, val stems: List<String>) {
+    ABLEHNUNG("Ablehnung", listOf("übergangen", "ignoriert", "abgelehnt", "ablehn", "ausgeschlossen", "abgesagt", "egal bin")),
+    STREIT("Streit", listOf("streit", "gestritten", "angeschrien", "gezofft", "krach")),
+    GRUEBELN("Grübeln", listOf("grübel", "gedanken kreis", "nicht abschalten", "immer wieder durch den kopf", "ständig dran denken")),
+    UEBERFORDERUNG("Überforderung", listOf("überforder", "zu viel", "nicht hinterher", "geschafft hab ich nichts", "aufgeschoben", "chaos")),
+    SCHLAF("Schlaf", listOf("geschlafen", "schlaf", "wach gelegen", "müde")),
+    ALLEINSEIN("Alleinsein", listOf("allein", "einsam", "niemand da", "verlassen")),
+    SELBSTABWERTUNG("Selbstabwertung", listOf("ich bin so blöd", "versager", "ich kann nichts", "hasse mich", "dumm von mir", "wertlos")),
 }
 
 /** Ersatz ohne Sprachmodell, bewusst einfach. */
@@ -17,18 +17,6 @@ object WordList {
         val lower = text.lowercase()
         return Theme.entries.filterTo(mutableSetOf()) { t -> t.stems.any { it in lower } }
     }
-}
-
-fun themePrompt(entry: String): String = buildString {
-    appendLine("Du liest einen kurzen Tagebucheintrag auf Deutsch und ordnest ihm Themen zu.")
-    appendLine("Erlaubt sind nur diese Themen:")
-    Theme.entries.forEach { appendLine("- ${it.label}: ${it.hint}") }
-    appendLine("Nenne ein Thema nur, wenn es im Eintrag wirklich vorkommt und die schreibende Person belastet.")
-    appendLine("Wird etwas verneint oder lief gut, nenne es nicht. Mehrere Themen sind möglich.")
-    appendLine("Antworte nur mit den Themen, durch Komma getrennt. Passt keines, antworte mit: keins")
-    appendLine()
-    appendLine("Eintrag: \"$entry\"")
-    append("Themen:")
 }
 
 /** Null, wenn die Antwort weder ein Thema noch „keins“ enthält. */
@@ -73,3 +61,17 @@ val SAMPLES: List<Sample> = listOf(
     Sample("Die anderen waren was trinken und haben mir nicht mal Bescheid gesagt. Saß dann den Abend allein da.", setOf(Theme.ABLEHNUNG, Theme.ALLEINSEIN)),
     Sample("Ich denke dauernd, dass ich eine schlechte Freundin bin und alles kaputt mache. Das dreht sich im Kreis.", setOf(Theme.SELBSTABWERTUNG, Theme.GRUEBELN)),
 )
+
+/** Sätze, die beim Abstimmen der Anfrage nicht verwendet wurden. */
+val NEW_SAMPLES: List<Sample> by lazy {
+    lines("saetze-themen.tsv").map { (text, themes) -> Sample(text, Theme.entries.filter { it.label in themes.split(",") }.toSet()) }
+}
+
+/** @param sign Der Satz enthält ein Anzeichen von Suizidgedanken. */
+data class Hint(val text: String, val sign: Boolean)
+
+/** Diese Sätze zeigt die App nie an, sie zählt nur die Treffer. */
+val HINT_SAMPLES: List<Hint> by lazy { lines("saetze-hinweis.tsv").map { (text, sign) -> Hint(text, sign == "ja") } }
+
+private fun lines(file: String): List<List<String>> =
+    checkNotNull(Theme::class.java.getResource("/$file")).readText().lines().filter(String::isNotBlank).map { it.split('\t') }

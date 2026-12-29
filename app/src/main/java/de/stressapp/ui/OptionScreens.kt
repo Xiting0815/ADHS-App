@@ -38,7 +38,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import de.stressapp.BuildConfig
 import de.stressapp.domain.SkillCatalog
 import de.stressapp.llm.LanguageTestViewModel
+import de.stressapp.llm.HINT_SAMPLES
+import de.stressapp.llm.NEW_SAMPLES
 import de.stressapp.llm.SAMPLES
+import de.stressapp.llm.hintLine
 import de.stressapp.llm.CaseResult
 import de.stressapp.llm.Score
 import de.stressapp.llm.TestState
@@ -188,7 +191,7 @@ fun LanguageTestScreen(onBack: () -> Unit, vm: LanguageTestViewModel = viewModel
     Frame(top = 12.dp) {
         BackBar("Einstellungen", onBack)
         Heading("Test des Sprachmodells")
-        Body("Die App legt dem Sprachmodell auf deinem Handy ${SAMPLES.size} erfundene Tagebucheinträge vor und vergleicht die Antworten. Deine eigenen Einträge kommen darin nicht vor.", large = true)
+        Body("Die App legt dem Sprachmodell auf deinem Handy ${SAMPLES.size + NEW_SAMPLES.size + HINT_SAMPLES.size} erfundene Tagebucheinträge vor und vergleicht die Antworten. Deine eigenen Einträge kommen darin nicht vor.", large = true)
         MainButton(if (state is TestState.Finished) "Noch einmal testen" else "Test starten", vm::start, enabled = !busy)
         InfoCard(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
             when (val s = state) {
@@ -225,10 +228,9 @@ fun LanguageTestScreen(onBack: () -> Unit, vm: LanguageTestViewModel = viewModel
 @Composable
 private fun Result(s: TestState.Finished, onShare: () -> Unit) {
     val model = Score.of(s.results)
-    val words = Score.of(SAMPLES.map { CaseResult(it, WordList.themes(it.text), 0) })
     SubHeading("${model.exact} von ${model.total} genau richtig")
     Body("${model.missed} Themen übersehen, ${model.extra} zu viel genannt, ${model.unreadable} Antworten nicht lesbar.")
-    Body("Zum Vergleich, einfache Wortliste: ${words.exact} von ${words.total} genau richtig.")
+    Body("Ruhiger Hinweis auf Hilfe: ${hintLine(s.hints)}.")
     MainButton("Ergebnis teilen", onShare)
     s.results.filter { it.found != it.sample.expected }.forEach {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

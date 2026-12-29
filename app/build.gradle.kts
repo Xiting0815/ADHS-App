@@ -50,6 +50,8 @@ android {
         compose = true
         buildConfig = true
     }
+    // Der Update-Test auf dem Emulator baut damit die Datenbank früherer Versionen nach.
+    sourceSets { getByName("androidTest") { assets.directories.add("$projectDir/schemas") } }
     testOptions { unitTests { isIncludeAndroidResources = true } }
     lint {
         warningsAsErrors = false

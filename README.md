@@ -25,3 +25,22 @@ Aus demselben Grund darf sich die `applicationId` nie ändern.
 Die Bilder liegen danach in `app/build/bilder`: hell, dunkel und mit 200 % Schrift.
 
 Schrift: Figtree, SIL Open Font License 1.1 (`FIGTREE-LIZENZ.txt`).
+
+## Einträge und Updates
+
+Jede Änderung an den Tabellen in `data/Db.kt` braucht eine neue Version samt Migration. `MigrationTest` und auf dem Emulator `UpdateTest` bauen die Datenbank von Version 1 nach und prüfen, dass nach dem Update jeder Eintrag noch da ist. Die Dateien unter `app/schemas` gehören deshalb ins Repository.
+
+## Themenerkennung
+
+`EntryReader` fragt das Sprachmodell des Handys und ergänzt eindeutige Wendungen. Ohne Modell liest eine einfache Wortliste. Vorschläge zählen erst, wenn sie bestätigt sind.
+
+Gemessen am 29.12.2026 mit Gemma 4 E2B am Rechner, das fast dieselben Fehler macht wie Gemini Nano auf dem Handy. Die 76 Sätze sind erfunden und wurden beim Abstimmen nicht verwendet:
+
+| | genau richtig | übersehen | zu viel |
+|---|---|---|---|
+| Version 1.0 | 55 von 76 | 3 | 22 |
+| jetzt | 64 von 76 | 6 | 12 |
+
+Anzeichen von Suizidgedanken: 14 von 16 Sätzen erkannt, 0 Fehlalarme bei 18 harmlosen. Die Erkennung kann also Anzeichen übersehen. Die App darf deshalb nie Entwarnung geben.
+
+`werkzeuge/erkennung_messen.py` wiederholt die Messung. Auf dem Handy misst „Einstellungen, Test des Sprachmodells“ mit denselben Sätzen.

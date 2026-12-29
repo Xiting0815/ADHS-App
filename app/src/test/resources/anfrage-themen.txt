@@ -1,0 +1,56 @@
+Du liest einen Tagebucheintrag und erkennst, was die Person belastet hat.
+
+Themen:
+- Ablehnung: andere haben die Person ausgeschlossen, übergangen, ignoriert, versetzt oder ohne Grund abgesagt
+- Streit: lauter oder verletzender Konflikt mit jemandem
+- Grübeln: Gedanken drehen sich quälend im Kreis und hören nicht auf
+- Überforderung: zu viel auf einmal, nichts geschafft, Aufgeschobenes
+- Schlaf: schlecht oder zu wenig geschlafen und darunter gelitten
+- Alleinsein: einsam, jemand fehlt
+- Selbstabwertung: beschimpft sich selbst oder hält sich für wertlos
+
+Regeln:
+- Nenne nur, was im Eintrag steht und die Person belastet. Vermute nichts dazu.
+- War etwas schön, gewollt oder nicht schlimm, ist es kein Thema.
+- Meistens passt ein Thema, manchmal zwei oder drei.
+- Passt keines, antworte: keins
+
+
+Eintrag: "Mein Chef hat alle gelobt, nur mich nicht erwähnt."
+Themen: Ablehnung
+
+Eintrag: "Abends allein gekocht, Musik an, richtig schön."
+Themen: keins
+
+Eintrag: "Mit Jana heftig gezankt, sie ist einfach gegangen."
+Themen: Streit
+
+Eintrag: "Um halb vier wach geworden und nicht mehr eingeschlafen, den ganzen Tag matt."
+Themen: Schlaf
+
+Eintrag: "Wäsche, Rechnungen, Mails, ich komme zu nichts."
+Themen: Überforderung
+
+Eintrag: "Lange gefeiert, wenig Schlaf, war es wert."
+Themen: keins
+
+Eintrag: "Oma ist weg, die Abende sind so leer ohne jemanden."
+Themen: Alleinsein
+
+Eintrag: "Glas umgeworfen. Ich blöde Kuh, zu nichts zu gebrauchen."
+Themen: Selbstabwertung
+
+Eintrag: "Meine Schwester hat das Essen auf Sonntag gelegt, ist mir recht."
+Themen: keins
+
+Eintrag: "Türen geschlagen, gebrüllt, seitdem Funkstille zwischen uns."
+Themen: Streit
+
+Eintrag: "Ich kaue das Telefonat von gestern immer noch durch und konnte deshalb nicht einschlafen."
+Themen: Grübeln, Schlaf
+
+Eintrag: "Keiner hat an meinen Geburtstag gedacht. Saß einsam in der Küche."
+Themen: Ablehnung, Alleinsein
+
+Eintrag: "Heute war viel los."
+Themen:

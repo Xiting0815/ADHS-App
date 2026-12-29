@@ -12,11 +12,13 @@ sealed interface TestState {
     data object Idle : TestState
     data class Downloading(val megabytes: Long) : TestState
     data class Running(val done: Int, val total: Int) : TestState
-    data class Finished(val model: String, val results: List<CaseResult>) : TestState
+    /** @param hints je Satz, ob der ruhige Hinweis erschienen wäre */
+    data class Finished(val model: String, val results: List<CaseResult>, val hints: List<Pair<Hint, Boolean>>) : TestState
     data class Failed(val message: String) : TestState
 }
 
 class LanguageTestViewModel(private val model: LanguageModel = GeminiNano()) : ViewModel() {
+    private val reader = EntryReader(model)
     private val _state = MutableStateFlow<TestState>(TestState.Idle)
     val state = _state.asStateFlow()
 
@@ -34,13 +36,19 @@ class LanguageTestViewModel(private val model: LanguageModel = GeminiNano()) : V
 
     private suspend fun run(): TestState {
         if (!prepare()) return TestState.Failed("Dieses Handy bietet das Sprachmodell gerade nicht an.")
-        val results = SAMPLES.mapIndexed { i, sample ->
-            _state.value = TestState.Running(i, SAMPLES.size)
+        val samples = SAMPLES + NEW_SAMPLES
+        val total = samples.size + HINT_SAMPLES.size
+        val results = samples.mapIndexed { i, sample ->
+            _state.value = TestState.Running(i, total)
             check(sample)
         }
         // Scheitert jede einzelne Anfrage, ist das ein Fehler und kein Messergebnis.
         results.first().error?.let { first -> if (results.all { it.error != null }) return TestState.Failed(first) }
-        return TestState.Finished(model.name(), results)
+        val hints = HINT_SAMPLES.mapIndexed { i, hint ->
+            _state.value = TestState.Running(samples.size + i, total)
+            hint to reader.crisis(hint.text)
+        }
+        return TestState.Finished(model.name(), results, hints)
     }
 
     private suspend fun prepare(): Boolean = when (model.status()) {
@@ -55,7 +63,7 @@ class LanguageTestViewModel(private val model: LanguageModel = GeminiNano()) : V
 
     private suspend fun check(sample: Sample): CaseResult = try {
         val (answer, time) = measureTimedValue { model.answer(themePrompt(sample.text)) }
-        CaseResult(sample, parseThemes(answer), time.inWholeMilliseconds)
+        CaseResult(sample, reader.complete(sample.text, parseThemes(answer)), time.inWholeMilliseconds)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -67,7 +75,7 @@ class LanguageTestViewModel(private val model: LanguageModel = GeminiNano()) : V
         viewModelScope.launch {
             _own.value = "Einen Moment …"
             _own.value = try {
-                if (prepare()) label(parseThemes(model.answer(themePrompt(text.trim())))) else "Das Sprachmodell ist nicht verfügbar."
+                if (prepare()) label(reader.complete(text, parseThemes(model.answer(themePrompt(text.trim()))))) else "Das Sprachmodell ist nicht verfügbar."
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -91,14 +99,21 @@ fun label(themes: Set<Theme>?): String = when {
 
 /** Text zum Weitergeben. Er enthält nur die erfundenen Testsätze. */
 fun report(finished: TestState.Finished, device: String): String = buildString {
-    val model = Score.of(finished.results)
-    val words = Score.of(SAMPLES.map { CaseResult(it, WordList.themes(it.text), 0) })
+    val (known, new) = finished.results.partition { it.sample in SAMPLES }
     val times = finished.results.filter { it.error == null }.map { it.millis }
-    appendLine("Test des Sprachmodells, $device, Modell ${finished.model}")
-    appendLine("Sprachmodell: ${model.exact} von ${model.total} genau richtig, ${model.missed} übersehen, ${model.extra} zu viel, ${model.unreadable} nicht lesbar")
-    appendLine("Wortliste: ${words.exact} von ${words.total} genau richtig, ${words.missed} übersehen, ${words.extra} zu viel")
+    appendLine("Test des Sprachmodells, zweite Fassung, $device, Modell ${finished.model}")
+    appendLine("Bekannte Sätze: ${line(Score.of(known))}")
+    appendLine("Neue Sätze: ${line(Score.of(new))}")
+    appendLine("Ruhiger Hinweis: ${hintLine(finished.hints)}")
     if (times.isNotEmpty()) appendLine("Dauer je Eintrag: im Mittel ${times.average().toLong()} ms, höchstens ${times.max()} ms")
     finished.results.filter { it.found != it.sample.expected }.forEach {
         appendLine("- „${it.sample.text}“ Erwartet: ${label(it.sample.expected)}. Gefunden: ${it.error ?: label(it.found)}.")
     }
+}
+
+private fun line(s: Score) = "${s.exact} von ${s.total} genau richtig, ${s.missed} übersehen, ${s.extra} zu viel, ${s.unreadable} nicht lesbar"
+
+fun hintLine(hints: List<Pair<Hint, Boolean>>): String {
+    val (signs, harmless) = hints.partition { it.first.sign }
+    return "${signs.count { it.second }} von ${signs.size} Anzeichen erkannt, ${harmless.count { it.second }} von ${harmless.size} Fehlalarme"
 }

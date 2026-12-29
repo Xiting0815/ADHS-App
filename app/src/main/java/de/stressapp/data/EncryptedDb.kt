@@ -19,14 +19,14 @@ object EncryptedDb {
     private const val ALIAS = "datenbank"
     private const val IV_BYTES = 12
 
-    fun open(context: Context): AppDatabase {
+    fun open(context: Context, file: String = FILE): AppDatabase {
         System.loadLibrary("sqlcipher")
-        return Room.databaseBuilder(context, AppDatabase::class.java, FILE)
+        return Room.databaseBuilder(context, AppDatabase::class.java, file)
             .openHelperFactory(SupportOpenHelperFactory(databaseKey(context)))
             .build()
     }
 
-    private fun databaseKey(context: Context): ByteArray {
+    internal fun databaseKey(context: Context): ByteArray {
         val file = File(context.noBackupFilesDir, "schluessel")
         if (file.exists()) {
             val data = file.readBytes()

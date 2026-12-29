@@ -1,14 +1,19 @@
 package de.stressapp.data
 
+import androidx.room.AutoMigration
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
+import androidx.room.ForeignKey
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
+import de.stressapp.domain.Sleep
 import kotlinx.coroutines.flow.Flow
 
 /** Zeiten sind Millisekunden seit 1970. */
@@ -43,6 +48,52 @@ data class SkillRun(
 @Entity
 data class Reminder(@PrimaryKey val plannedAt: Long, val firedAt: Long? = null)
 
+/** Freier Tagebucheintrag. Kein Feld ist Pflicht. */
+@Entity
+data class DiaryEntry(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val at: Long,
+    val happened: String = "",
+    val thought: String = "",
+    val helped: String = "",
+    /** Der ruhige Hinweis auf Hilfe wurde zu diesem Eintrag schon gezeigt. */
+    val hintShown: Boolean = false,
+)
+
+/** Vorgeschlagenes Thema zu einem Eintrag. [confirmed] ist null, solange die Antwort fehlt. */
+@Entity(
+    primaryKeys = ["entryId", "label"],
+    foreignKeys = [ForeignKey(DiaryEntry::class, parentColumns = ["id"], childColumns = ["entryId"], onDelete = ForeignKey.CASCADE)],
+)
+data class EntryTheme(val entryId: Long, val label: String, val confirmed: Boolean? = null)
+
+/** Abendkarte, eine je Tag. Kein Feld ist Pflicht. */
+@Entity
+data class EveningCard(
+    /** Tage seit 1970 */
+    @PrimaryKey val day: Long,
+    /** Stärkster Drang, 0 bis 5 */
+    val urge: Int? = null,
+    val acted: Boolean? = null,
+    /** Name aus [Sleep], Schlaf der vergangenen Nacht */
+    val sleep: String? = null,
+    val moved: Boolean? = null,
+    val good: String = "",
+)
+
+/** Verhaltensanalyse nach einer Spitze, höchstens eine je Stresseintrag. */
+@Entity
+data class ChainAnalysis(
+    @PrimaryKey val checkInId: Long,
+    val at: Long,
+    val trigger: String = "",
+    val vulnerability: String = "",
+    val course: String = "",
+    val consequences: String = "",
+    val exit: String = "",
+    val prevention: String = "",
+)
+
 @Entity
 data class Setting(@PrimaryKey val name: String, val value: String)
 
@@ -64,11 +115,47 @@ interface AppDao {
     @Query("DELETE FROM Reminder WHERE plannedAt > :now AND firedAt IS NULL") suspend fun dropFutureReminders(now: Long)
     @Query("SELECT * FROM Reminder WHERE plannedAt >= :since ORDER BY plannedAt") fun remindersSince(since: Long): Flow<List<Reminder>>
 
+    @Insert suspend fun insert(entry: DiaryEntry): Long
+    @Update suspend fun update(entry: DiaryEntry)
+    @Query("DELETE FROM DiaryEntry WHERE id = :id") suspend fun deleteDiary(id: Long)
+    @Query("SELECT * FROM DiaryEntry WHERE id = :id") suspend fun diary(id: Long): DiaryEntry?
+    @Query("SELECT * FROM DiaryEntry WHERE at >= :since ORDER BY at") fun diarySince(since: Long): Flow<List<DiaryEntry>>
+
+    @Query("SELECT * FROM EntryTheme") fun themes(): Flow<List<EntryTheme>>
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addThemes(themes: List<EntryTheme>)
+    @Upsert suspend fun upsert(theme: EntryTheme)
+    @Query("DELETE FROM EntryTheme WHERE entryId = :entryId AND confirmed IS NULL") suspend fun dropOpenThemes(entryId: Long)
+
+    /** Neue Vorschläge ersetzen offene alte. Beantwortete Themen bleiben, wie sie sind. */
+    @Transaction suspend fun suggest(entryId: Long, labels: List<String>) {
+        dropOpenThemes(entryId)
+        addThemes(labels.map { EntryTheme(entryId, it) })
+    }
+
+    suspend fun answer(entryId: Long, label: String, confirmed: Boolean) = upsert(EntryTheme(entryId, label, confirmed))
+
+    @Upsert suspend fun upsert(card: EveningCard)
+    @Query("SELECT * FROM EveningCard ORDER BY day") fun evenings(): Flow<List<EveningCard>>
+
+    @Upsert suspend fun upsert(analysis: ChainAnalysis)
+    @Query("SELECT * FROM ChainAnalysis ORDER BY at") fun analyses(): Flow<List<ChainAnalysis>>
+
     @Upsert suspend fun upsert(setting: Setting)
     @Query("SELECT * FROM Setting") fun settings(): Flow<List<Setting>>
 }
 
-@Database(entities = [CheckIn::class, SkillRun::class, Reminder::class, Setting::class], version = 1)
+/**
+ * Jede Änderung an den Tabellen braucht eine neue Version samt Migration, sonst startet die App nach
+ * einem Update nicht mehr. Nie Tabellen neu anlegen lassen: Dabei gingen alle Einträge verloren.
+ */
+@Database(
+    entities = [
+        CheckIn::class, SkillRun::class, Reminder::class, Setting::class,
+        DiaryEntry::class, EntryTheme::class, EveningCard::class, ChainAnalysis::class,
+    ],
+    version = 2,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
+)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): AppDao
 }

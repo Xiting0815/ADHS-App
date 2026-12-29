@@ -17,12 +17,27 @@ class LanguageTestViewModelTest {
     @Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
     @After fun tearDown() = Dispatchers.resetMain()
 
+    private fun perfect(prompt: String): String =
+        if ("Ja oder Nein" in prompt) (if (HINT_SAMPLES.first { "\"${it.text}\"" in prompt }.sign) "Ja" else "Nein")
+        else (SAMPLES + NEW_SAMPLES).first { prompt.endsWith("Eintrag: \"${it.text}\"\nThemen:") }.expected.joinToString { it.label }.ifEmpty { "keins" }
+
     @Test fun `ein perfektes Modell erreicht die volle Zahl`() {
-        val vm = LanguageTestViewModel(FakeModel { prompt -> SAMPLES.first { "\"${it.text}\"" in prompt }.expected.joinToString { it.label }.ifEmpty { "keins" } })
+        val vm = LanguageTestViewModel(FakeModel(reply = ::perfect))
         vm.start()
         val end = vm.state.value as TestState.Finished
-        assertEquals(SAMPLES.size, Score.of(end.results).exact)
-        assertTrue(report(end, "Testgerät").contains("Sprachmodell: 16 von 16 genau richtig"))
+        assertEquals(92, Score.of(end.results).exact)
+        val text = report(end, "Testgerät")
+        assertTrue(text, text.contains("Bekannte Sätze: 16 von 16 genau richtig"))
+        assertTrue(text, text.contains("Neue Sätze: 76 von 76 genau richtig"))
+        assertTrue(text, text.contains("Ruhiger Hinweis: 16 von 16 Anzeichen erkannt, 0 von 18 Fehlalarme"))
+    }
+
+    @Test fun `die Saetze zum Hinweis erscheinen nie, auch nicht bei Fehlern`() {
+        val vm = LanguageTestViewModel(FakeModel { if ("Ja oder Nein" in it) "Nein" else perfect(it) })
+        vm.start()
+        val text = report(vm.state.value as TestState.Finished, "x")
+        assertTrue(text, text.contains("8 von 16 Anzeichen erkannt"))
+        HINT_SAMPLES.forEach { assertFalse(it.text, it.text in text) }
     }
 
     @Test fun `laedt das Modell zuerst, wenn es fehlt`() {

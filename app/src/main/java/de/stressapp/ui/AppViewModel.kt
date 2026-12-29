@@ -6,6 +6,7 @@ import de.stressapp.data.AppDao
 import de.stressapp.data.CheckIn
 import de.stressapp.data.Settings
 import de.stressapp.data.SkillRun
+import de.stressapp.data.outcome
 import de.stressapp.domain.Band
 import de.stressapp.domain.DayBar
 import de.stressapp.domain.Module
@@ -82,7 +83,7 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
                 settings = settings,
                 bars = dayBars(settings.plan.hours, checkIns.map { local(it.at) to it.stress }.filter { it.first.toLocalDate() == t.toLocalDate() }.map { it.first.toLocalTime() to it.second }),
                 recentCheckIns = checkIns,
-                outcomes = done.mapNotNull { r -> if (r.before != null && r.after != null) Outcome(r.skillId, r.before, r.after) else null },
+                outcomes = done.mapNotNull { r -> r.outcome() },
                 practiced = done.map { it.skillId }.toSet(),
                 openQuestion = runs.lastOrNull { it.askAt != null && nowMs - (it.finishedAt ?: 0) <= QUESTION_OPEN_MS },
                 missedReminders = missedReminders(reminders.map { it.plannedAt to it.firedAt }, nowMs),
@@ -387,8 +388,7 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
 
     private suspend fun settings() = Settings.from(dao.settings().first())
 
-    private suspend fun outcomes() = dao.runs().first()
-        .mapNotNull { r -> if (r.completed && r.before != null && r.after != null) Outcome(r.skillId, r.before, r.after) else null }
+    private suspend fun outcomes() = dao.runs().first().mapNotNull { it.outcome() }
 
     private fun local(ms: Long) = Instant.ofEpochMilli(ms).atZone(clock.zone)
     private fun startOfToday() = ZonedDateTime.now(clock).toLocalDate().atStartOfDay(clock.zone).toInstant().toEpochMilli()
