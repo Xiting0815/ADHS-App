@@ -48,11 +48,15 @@ jobs:
           profile: pixel_7
           disable-animations: true
           script: ./gradlew :app:connectedDebugAndroidTest
+      - name: Gelaufene Tests zählen
+        run: |
+          find app/build/outputs/androidTest-results -name '*.xml' -exec grep -ho '<testcase [^>]*' {} + | tee tests.txt
+          test "$(wc -l < tests.txt)" -ge 3
       - uses: actions/upload-artifact@v7
         if: failure()
         with: { name: emulator-berichte, path: app/build/reports/androidTests }
 
-  # Die Signatur liegt nur als Secret vor. Fehlt es, endet dieser Teil mit einer klaren Meldung.
+  # Die Signatur liegt nur als Secret vor. Fehlt es, entsteht keine APK, und ein Hinweis sagt, was zu tun ist.
   apk:
     needs: [pruefen, emulator]
     runs-on: ubuntu-latest
@@ -67,16 +71,18 @@ jobs:
           SIGNATUR: ${{ secrets.SIGNATUR }}
         run: |
           if [ -z "$SIGNATUR" ]; then
-            echo "::error::Das Secret SIGNATUR fehlt. Settings > Secrets and variables > Actions > New repository secret."
-            exit 1
+            echo "::warning::Das Secret SIGNATUR fehlt. Settings > Secrets and variables > Actions > New repository secret."
+            exit 0
           fi
           ./gradlew :app:assembleRelease
           mv app/build/outputs/apk/release/app-release.apk stress-app.apk
       - name: Signatur und Rechte prüfen
+        if: hashFiles('stress-app.apk') != ''
         run: |
           tools=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
           "$tools/apksigner" verify --print-certs stress-app.apk | tee zertifikat.txt
           grep -qi db2abde106b25bfceb345d4f4c70e653a9a32884254b620838a84ff9e41a631f zertifikat.txt
           if "$tools/aapt2" dump permissions stress-app.apk | grep -E "INTERNET|ACCESS_NETWORK_STATE"; then exit 1; fi
       - uses: actions/upload-artifact@v7
+        if: hashFiles('stress-app.apk') != ''
         with: { name: stress-app, path: stress-app.apk }
