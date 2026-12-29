@@ -20,6 +20,8 @@ Android-App, die tagsüber nach dem Stress fragt (eigene Zahl von 0 bis 10 und s
 
 Jeder Push läuft in GitHub Actions durch Tests und Emulator. Danach entsteht die signierte APK als Artefakt `stress-app`.
 
+Auf dem Standard-Branch erscheint jede neue `versionName` danach von selbst als Release mit Tag `v…`. Für ein Update also `versionCode` und `versionName` erhöhen. Obtainium meldet das Release auf dem Handy. Ohne das Secret `SIGNATUR` entsteht kein Release.
+
 ## Signatur
 
 Das Repository-Secret `SIGNATUR` hat zwei Zeilen: Passwort, dann die PKCS12-Datei in Base64 (Alias `stressapp`).

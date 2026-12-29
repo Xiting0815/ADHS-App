@@ -86,3 +86,33 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: hashFiles('stress-app.apk') != ''
         with: { name: stress-app, path: stress-app.apk }
+
+  # Veröffentlicht jede neue Versionsnummer einmal als Release, damit Obtainium sie auf dem Handy meldet.
+  release:
+    needs: apk
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        id: laden
+        continue-on-error: true
+        with: { name: stress-app }
+      - name: Version veröffentlichen
+        if: steps.laden.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
+          version=$("$tools/aapt2" dump badging stress-app.apk | sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p")
+          test -n "$version"
+          if gh api "repos/$GH_REPO/git/ref/tags/v$version" > /dev/null 2>&1; then
+            echo "::notice::Version $version ist schon veröffentlicht. Für ein neues Release versionCode und versionName erhöhen."
+            exit 0
+          fi
+          mv stress-app.apk "stress-app-$version.apk"
+          gh release create "v$version" "stress-app-$version.apk" --target "$GITHUB_SHA" --title "Version $version" \
+            --notes "Über die vorhandene App installieren, nicht vorher deinstallieren. Dann bleiben alle Einträge erhalten."
