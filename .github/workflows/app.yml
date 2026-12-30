@@ -47,7 +47,9 @@ jobs:
           arch: x86_64
           profile: pixel_7
           disable-animations: true
-          script: ./gradlew :app:connectedDebugAndroidTest
+          script: |
+            ./gradlew :app:connectedDebugAndroidTest
+            bash .github/wecker.sh
       - name: Gelaufene Tests zählen
         run: |
           find app/build/outputs/androidTest-results -name '*.xml' -exec grep -ho '<testcase [^>]*' {} + | tee tests.txt
