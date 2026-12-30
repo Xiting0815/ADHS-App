@@ -49,7 +49,7 @@ class SurveyFlowTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java)
             .allowMainThreadQueries().setQueryExecutor { it.run() }.setTransactionExecutor { it.run() }.build()
-        vm = AppViewModel(db.dao(), AppViewModelTest.FakeAlarms(), clock, EntryReader(AppViewModelTest.FakeModel()))
+        vm = AppViewModel(db.dao(), AppViewModelTest.FakeAlarms(), clock, EntryReader(AppViewModelTest.FakeModel()), AppViewModelTest.FakeDictation())
         vm.finishWelcome()
     }
 

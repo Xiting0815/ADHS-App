@@ -1,6 +1,7 @@
 package de.stressapp.ui
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
@@ -65,13 +66,16 @@ import de.stressapp.domain.pick
 import de.stressapp.domain.suggest
 import de.stressapp.domain.suggestFor
 import de.stressapp.domain.weekReview
+import de.stressapp.llm.Dictation
 import de.stressapp.llm.EntryReader
+import de.stressapp.llm.LanguageModel
 import de.stressapp.llm.Reading
 import java.time.Clock
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZonedDateTime
 import java.time.temporal.TemporalAdjusters
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -88,6 +92,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Was die App dem Wecker des Handys sagt. */
 interface Alarms {
@@ -145,6 +150,9 @@ data class UiState(
     private companion object { const val EVENING_FROM = 19 }
 }
 
+/** Ob sich im Tagebuch gerade sprechen lässt. */
+enum class Speech { UNAVAILABLE, NEEDS_DOWNLOAD, LOADING, READY, LISTENING, FINISHING }
+
 /** Kurze Meldung am unteren Rand. */
 data class Message(val text: String, val undo: Boolean = false)
 
@@ -153,7 +161,7 @@ private data class Written(val entries: List<DiaryEntry>, val themes: List<Entry
 private data class Around(val notes: List<DayNote>, val box: List<BoxItem>, val weeksBack: Int)
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private val clock: Clock, private val reader: EntryReader) : ViewModel() {
+class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private val clock: Clock, private val reader: EntryReader, private val dictation: Dictation) : ViewModel() {
     private val now = MutableStateFlow(ZonedDateTime.now(clock))
     private val stack = MutableStateFlow<List<Screen>>(listOf(Screen.Loading))
 
@@ -187,6 +195,13 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
         private set
     private var surveyStart = 0L
     private var skippedNote: Pair<Long, Vulnerable>? = null
+
+    var speech by mutableStateOf(Speech.UNAVAILABLE)
+        private set
+    /** So viel vom Sprachpaket ist schon geladen. */
+    var speechBytes by mutableLongStateOf(0)
+        private set
+    private var speaking: Job? = null
 
     private val weeksBack = MutableStateFlow(0)
     private var undo: (suspend () -> Unit)? = null
@@ -258,6 +273,8 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
             // Wird die App zwangsweise beendet, löscht Android den Wecker. Beim Öffnen kommt er zurück.
             if (settings.welcomed) alarms.reschedule(settings.plan)
         }
+        // Wer den Bildschirm wechselt, spricht nicht mehr ins Tagebuch.
+        viewModelScope.launch { screen.collect { hush() } }
     }
 
     fun refresh() { now.value = ZonedDateTime.now(clock) }
@@ -790,12 +807,89 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
 
     private suspend fun saveDraft() = dao.upsert(Setting(DRAFT, draft.joinToString(SEPARATOR)))
 
-    /** Beim Wechsel in eine andere App sofort sichern. */
+    /** Beim Wechsel in eine andere App sofort sichern und das Mikrofon ausschalten. */
     fun keepDraft() {
+        hush()
         if (draftSave?.isActive == true) {
             draftSave?.cancel()
             viewModelScope.launch { saveDraft() }
         }
+    }
+
+    // --- Sprechen im Tagebuch -------------------------------------------------------------------
+
+    fun checkSpeech() {
+        if (speech != Speech.UNAVAILABLE) return
+        viewModelScope.launch {
+            speech = when (withTimeoutOrNull(SPEECH_CHECK_MS) { dictation.status() }) {
+                LanguageModel.Status.READY -> Speech.READY
+                LanguageModel.Status.NEEDS_DOWNLOAD -> Speech.NEEDS_DOWNLOAD
+                else -> Speech.UNAVAILABLE
+            }
+        }
+    }
+
+    fun loadSpeech() {
+        if (speech != Speech.NEEDS_DOWNLOAD) return
+        speech = Speech.LOADING
+        speechBytes = 0
+        viewModelScope.launch {
+            speech = try {
+                dictation.download { speechBytes = it }
+                Speech.READY
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                say("Das Sprachpaket ließ sich nicht laden. Prüf das WLAN und versuch es noch einmal.")
+                Speech.NEEDS_DOWNLOAD
+            }
+        }
+    }
+
+    /** Hängt das Gesprochene an den Text der offenen Seite an. Jedes Wort steht sofort im Entwurf, so geht nichts verloren. */
+    fun speak() {
+        val page = (screen.value as? Screen.Write)?.page ?: return
+        if (speech != Speech.READY) return
+        speech = Speech.LISTENING
+        val before = draft[page]
+        speaking = viewModelScope.launch {
+            var spoken = ""
+            try {
+                dictation.listen().collect {
+                    editDraft(page, joinSpoken(before, joinSpoken(spoken, it.text)))
+                    if (it.done) spoken = joinSpoken(spoken, it.text)
+                }
+                if (draft[page] == before) say("Ich habe nichts verstanden. Versuch es noch einmal.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                say("Das Zuhören hat nicht geklappt. Was schon dasteht, bleibt.")
+            } finally {
+                speech = Speech.READY
+            }
+        }
+    }
+
+    /** Fertig gesprochen. Die letzten Wörter kommen noch, dann lässt sich der Text ändern. */
+    fun stopSpeaking() {
+        if (speech != Speech.LISTENING) return
+        speech = Speech.FINISHING
+        val job = speaking
+        viewModelScope.launch {
+            withTimeoutOrNull(LAST_WORDS_MS) {
+                try { dictation.stop() } catch (e: CancellationException) { throw e } catch (_: Exception) { job?.cancel() }
+                job?.join()
+            }
+            job?.cancel()
+        }
+    }
+
+    private fun hush() { speaking?.cancel() }
+
+    private fun joinSpoken(before: String, spoken: String): String = when {
+        spoken.isBlank() -> before
+        before.isEmpty() || before.last().isWhitespace() -> before + spoken.trim()
+        else -> before + " " + spoken.trim()
     }
 
     fun nextWritePage() {
@@ -983,6 +1077,8 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
         const val MAX_CHAIN = 4
         const val DRAFT_PAGES = 3
         const val EVENING_PAGES = 5
+        private const val SPEECH_CHECK_MS = 10_000L
+        private const val LAST_WORDS_MS = 5_000L
         /** Antwort „deutlich“ */
         private const val NOTICEABLE = 2
         private const val DRAFT = "draft"

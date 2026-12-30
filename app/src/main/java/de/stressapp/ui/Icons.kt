@@ -18,6 +18,7 @@ object Icons {
     val Options = line("M4 7h9M17 7h3M4 17h3M11 17h9M13 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0")
     val Close = line("M6 6l12 12M18 6L6 18")
     val Pen = line("M4 20l1-4L16 5l3 3L8 19zM14 7l3 3")
+    val Mic = line("M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21M8.500 21h7")
     val Play = line("M8 5l11 7-11 7z")
     val Arrow = line("M4 12h15M13 6l6 6-6 6")
     val Moon = line("M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z")

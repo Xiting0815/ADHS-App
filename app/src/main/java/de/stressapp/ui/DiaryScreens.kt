@@ -1,6 +1,11 @@
 package de.stressapp.ui
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,19 +14,25 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -111,17 +122,73 @@ private val EveningCard.sleepLabel get() = Sleep.entries.firstOrNull { it.name =
 fun WriteScreen(s: Screen.Write, vm: AppViewModel) {
     val last = s.page == QUESTIONS.lastIndex
     val (question, example) = QUESTIONS[s.page]
+    val listening = vm.speech == Speech.LISTENING || vm.speech == Speech.FINISHING
+    LaunchedEffect(Unit) { vm.checkSpeech() }
     FlowFrame("Tagebuch", vm::close, step = s.page + 1 to QUESTIONS.size, onBack = if (s.page > 0) vm::back else null, actions = {
-        if (last) MainButton("Speichern", vm::saveEntry) else {
+        if (listening) MainButton("Fertig gesprochen", vm::stopSpeaking, icon = Icons.Check, enabled = vm.speech == Speech.LISTENING)
+        else if (last) MainButton("Speichern", vm::saveEntry) else {
             MainButton("Weiter", vm::nextWritePage)
             LinkButton("Jetzt speichern", vm::saveEntry)
         }
     }) {
         Heading(question)
-        Words(vm.draft[s.page], { vm.editDraft(s.page, it) }, question, example)
-        Body((if (s.page > 0) "Freiwillig. " else "") + "Sprechen geht über das Mikrofon deiner Tastatur. Deren Spracherkennung gehört nicht zu dieser App.", muted = true)
+        Words(vm.draft[s.page], { vm.editDraft(s.page, it) }, question, example, readOnly = listening)
+        if (s.page > 0) Body("Freiwillig.", muted = true)
+        Speaking(vm, vm.draft[s.page])
     }
 }
+
+/** Sprechen statt tippen. Kann das Handy es nicht selbst, bleibt der Hinweis auf die Tastatur. */
+@Composable
+private fun Speaking(vm: AppViewModel, text: String) {
+    val context = LocalContext.current
+    val focus = LocalFocusManager.current
+    val inView = remember { BringIntoViewRequester() }
+    var denied by rememberSaveable { mutableStateOf(false) }
+    val start = {
+        focus.clearFocus()
+        vm.speak()
+    }
+    val permission = rememberLauncherForActivityResult(RequestPermission()) { granted ->
+        denied = !granted
+        if (granted) start()
+    }
+    when (vm.speech) {
+        Speech.UNAVAILABLE -> Body("Sprechen geht über das Mikrofon deiner Tastatur. Deren Spracherkennung gehört nicht zu dieser App.", muted = true)
+        Speech.NEEDS_DOWNLOAD -> InfoCard {
+            SubHeading("Sprechen statt tippen")
+            Body("Dafür braucht dein Handy einmal ein Sprachpaket. Android lädt es, diese App bleibt ohne Internet.")
+            LineButton("Sprachpaket laden", vm::loadSpeech)
+        }
+        Speech.LOADING -> InfoCard {
+            SubHeading("Das Sprachpaket lädt")
+            Body(if (vm.speechBytes < MEGABYTE) "Du kannst inzwischen tippen." else "${vm.speechBytes / MEGABYTE} MB sind da. Du kannst inzwischen tippen.")
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        Speech.READY -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LineButton("Sprechen", { if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) start() else permission.launch(Manifest.permission.RECORD_AUDIO) }, icon = Icons.Mic)
+            if (denied) {
+                Body("Ohne Mikrofon kann die App dich nicht hören.")
+                LinkButton("In den Handy-Einstellungen erlauben", { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())) })
+            } else Body("Dein Handy macht daraus selbst Text. Die Aufnahme verlässt es nicht und wird nicht gespeichert.", muted = true)
+        }
+        Speech.LISTENING, Speech.FINISHING -> {
+            // Bei langen Texten rutscht das zuletzt Gesagte sonst aus dem Bild.
+            LaunchedEffect(text) { inView.bringIntoView() }
+            InfoCard(Modifier.bringIntoViewRequester(inView).semantics { liveRegion = LiveRegionMode.Polite }, accent = true) {
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Badge(Icons.Mic)
+                    Column(Modifier.weight(1f)) {
+                        SubHeading(if (vm.speech == Speech.LISTENING) "Ich höre dir zu" else "Einen Moment")
+                        Body(if (vm.speech == Speech.LISTENING) "Dein Text erscheint oben. Danach kannst du ihn ändern." else "Die letzten Wörter kommen noch.")
+                    }
+                }
+            }
+        }
+    }
+}
+
+private const val MEGABYTE = 1_000_000L
 
 @Composable
 fun UnderstoodScreen(s: Screen.Understood, state: UiState, vm: AppViewModel) {

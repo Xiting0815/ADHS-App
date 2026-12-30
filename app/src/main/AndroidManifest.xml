@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Nur zum Sprechen im Tagebuch. Aus der Aufnahme wird auf dem Handy Text, gespeichert wird sie nicht. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- Die App darf nicht ins Internet. ML Kit bringt diese Rechte mit, hier fliegen sie raus. -->
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />

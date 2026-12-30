@@ -17,7 +17,7 @@ import de.stressapp.ui.StressTheme
 class MainActivity : ComponentActivity() {
     private val vm by viewModels<AppViewModel> {
         val app = application as StressApp
-        viewModelFactory { initializer { AppViewModel(app.db.dao(), app.alarms, app.clock, app.reader) } }
+        viewModelFactory { initializer { AppViewModel(app.db.dao(), app.alarms, app.clock, app.reader, app.dictation) } }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

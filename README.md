@@ -3,6 +3,7 @@
 Android-App, die tagsüber nach dem Stress fragt (eigene Zahl von 0 bis 10 und sechs kurze Fragen) und passende Skills vorschlägt.
 
 - Alle Daten bleiben verschlüsselt auf dem Handy. Die App hat keine Internet-Berechtigung.
+- Im Tagebuch lässt sich sprechen statt tippen. Die Erkennung (ML Kit, Gemini Nano) läuft auf dem Gerät, die Aufnahme wird nicht gespeichert.
 - Stimme und Musik liegen in der App (künstlich erzeugt, Stimme: Supertonic 3).
 - Kotlin, Jetpack Compose, Room mit SQLCipher. Ab Android 13.
 

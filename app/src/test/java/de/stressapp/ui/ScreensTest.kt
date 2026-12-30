@@ -76,7 +76,7 @@ class ScreensTest(private val name: String, private val mode: Mode, private val 
         db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java)
             .allowMainThreadQueries().setQueryExecutor { it.run() }.setTransactionExecutor { it.run() }.build()
         dao = db.dao()
-        val vm = AppViewModel(db.dao(), AppViewModelTest.FakeAlarms(), clock, EntryReader(model))
+        val vm = AppViewModel(db.dao(), AppViewModelTest.FakeAlarms(), clock, EntryReader(model), dictation)
         if (name != "01-einfuehrung") {
             if (name in EMPTY) Unit else fill(clock.now)
             vm.finishWelcome()
@@ -94,6 +94,8 @@ class ScreensTest(private val name: String, private val mode: Mode, private val 
         compose.onRoot().captureRoboImage("build/bilder/$name-${mode.name.lowercase()}.png")
         checkAccessibility()
     }
+
+    private val dictation = AppViewModelTest.FakeDictation(when (name) { "95-sprechen-laden" -> LanguageModel.Status.NEEDS_DOWNLOAD; "98-schreiben-ohne-sprechen" -> LanguageModel.Status.UNAVAILABLE; else -> LanguageModel.Status.READY })
 
     /** Antwortet wie das Sprachmodell. Bei „Warte“ bleibt die Antwort aus. */
     private val model = object : LanguageModel {
@@ -244,6 +246,9 @@ class ScreensTest(private val name: String, private val mode: Mode, private val 
             "30-tagebuch" to { quick(4); selectTab(Screen.Diary) },
             "31-tagebuch-leer" to { selectTab(Screen.Diary) },
             "32-schreiben" to { write() },
+            "95-sprechen-laden" to { write() },
+            "96-sprechen" to { write(); editDraft(0, "Mein Freund hat kurzfristig abgesagt."); checkSpeech(); speak() },
+            "98-schreiben-ohne-sprechen" to { write() },
             "33-schreiben-2" to { write(); editDraft(0, "Freund hat abgesagt."); nextWritePage(); editDraft(1, "Dachte, ich bin egal.") },
             "34-liest" to { entry("Warte") },
             "35-stimmt-das" to { entry("Freund hat abgesagt, ich bin ihm egal."); answerTheme(3, "Ablehnung", true); answerTheme(3, "Selbstabwertung", false) },

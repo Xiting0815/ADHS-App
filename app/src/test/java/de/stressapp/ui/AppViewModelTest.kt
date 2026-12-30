@@ -11,6 +11,7 @@ import de.stressapp.data.DiaryItem
 import de.stressapp.data.SkillRun
 import de.stressapp.domain.Playback
 import de.stressapp.domain.ReminderPlan
+import de.stressapp.llm.Dictation
 import de.stressapp.llm.EntryReader
 import de.stressapp.llm.LanguageModel
 import java.time.Clock
@@ -20,7 +21,10 @@ import java.time.ZonedDateTime
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -42,6 +46,7 @@ class AppViewModelTest {
     private val clock = MutableClock(ZonedDateTime.of(2026, 12, 29, 14, 0, 0, 0, ZoneId.of("Europe/Berlin")))
     private val alarms = FakeAlarms()
     private val model = FakeModel()
+    private val dictation = FakeDictation()
     private lateinit var db: AppDatabase
     private lateinit var vm: AppViewModel
 
@@ -50,7 +55,7 @@ class AppViewModelTest {
         Dispatchers.setMain(dispatcher)
         db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java)
             .allowMainThreadQueries().setQueryExecutor { it.run() }.setTransactionExecutor { it.run() }.build()
-        vm = AppViewModel(db.dao(), alarms, clock, EntryReader(model))
+        vm = AppViewModel(db.dao(), alarms, clock, EntryReader(model), dictation)
         vm.finishWelcome()
     }
 
@@ -72,7 +77,7 @@ class AppViewModelTest {
     }
 
     @Test fun `jeder Start plant neu, falls Android den Wecker geloescht hat`() {
-        AppViewModel(db.dao(), alarms, clock, EntryReader(model))
+        AppViewModel(db.dao(), alarms, clock, EntryReader(model), dictation)
         assertEquals(2, alarms.rescheduled)
     }
 
@@ -80,7 +85,7 @@ class AppViewModelTest {
         startCalm("muskeln")
         vm.finishPlayer(true)
         val run = runs().single().id
-        vm = AppViewModel(db.dao(), alarms, clock, EntryReader(model))
+        vm = AppViewModel(db.dao(), alarms, clock, EntryReader(model), dictation)
         vm.openAfter(run)
         screen<Screen.After>()
         vm.back()
@@ -599,7 +604,102 @@ class AppViewModelTest {
         vm.close()
     }
 
-    private fun newModel() = AppViewModel(db.dao(), alarms, clock, EntryReader(model))
+    // --- Sprechen ---
+
+    @Test fun `Gesprochenes haengt sich an den Text an und bleibt danach aenderbar`() {
+        vm.write()
+        vm.editDraft(0, "Heute Morgen.")
+        vm.checkSpeech()
+        vm.speak()
+        assertEquals(Speech.LISTENING, vm.speech)
+        dictation.hear("streit mit")
+        assertEquals("Heute Morgen. streit mit", vm.draft[0])
+        dictation.hear("Streit mit einem Freund.", done = true)
+        dictation.hear("Dann war", done = false)
+        dictation.hear("Dann war Ruhe.", done = true)
+        vm.stopSpeaking()
+        assertEquals(Speech.READY, vm.speech)
+        assertEquals("Heute Morgen. Streit mit einem Freund. Dann war Ruhe.", vm.draft[0])
+        vm.editDraft(0, "Streit mit einem Freund.")
+        vm.saveEntry()
+        assertEquals("Streit mit einem Freund.", entries().single().entry.happened)
+    }
+
+    @Test fun `die letzten Woerter kommen auch noch nach dem Stopp`() {
+        dictation.lastWords = "Bis zum Schluss."
+        vm.write()
+        vm.checkSpeech()
+        vm.speak()
+        dictation.hear("Bis zum")
+        vm.stopSpeaking()
+        assertEquals("Bis zum Schluss.", vm.draft[0])
+    }
+
+    @Test fun `wer die Seite oder die App verlaesst, schaltet das Mikrofon aus und verliert nichts`() {
+        for (leave in listOf({ vm.close() }, { vm.openQuestion() }, { vm.keepDraft() })) {
+            vm.goHome()
+            vm.write()
+            vm.editDraft(0, "")
+            vm.checkSpeech()
+            vm.speak()
+            dictation.hear("Halber Satz")
+            assertTrue(dictation.listening)
+            leave()
+            assertFalse(dictation.listening)
+            assertEquals(Speech.READY, vm.speech)
+            assertEquals("Halber Satz", vm.draft[0])
+        }
+    }
+
+    @Test fun `das Sprachpaket laedt nur auf Wunsch, ohne Erkennung gibt es keinen Knopf`() {
+        dictation.state = LanguageModel.Status.UNAVAILABLE
+        vm.write()
+        vm.checkSpeech()
+        vm.speak()
+        assertEquals(Speech.UNAVAILABLE, vm.speech)
+        dictation.state = LanguageModel.Status.NEEDS_DOWNLOAD
+        vm.checkSpeech()
+        assertEquals(Speech.NEEDS_DOWNLOAD, vm.speech)
+        assertEquals(0, dictation.downloads)
+        vm.loadSpeech()
+        assertEquals(1, dictation.downloads)
+        assertEquals(Speech.READY, vm.speech)
+    }
+
+    @Test fun `bricht die Erkennung ab, bleibt der Text und ein neuer Versuch geht`() {
+        vm.write()
+        vm.checkSpeech()
+        vm.speak()
+        dictation.hear("Erster Teil", done = true)
+        dictation.fail()
+        assertEquals(Speech.READY, vm.speech)
+        assertEquals("Erster Teil", vm.draft[0])
+        assertEquals("Das Zuhören hat nicht geklappt. Was schon dasteht, bleibt.", vm.message.value?.text)
+        vm.speak()
+        assertEquals(Speech.LISTENING, vm.speech)
+    }
+
+    private fun newModel() = AppViewModel(db.dao(), alarms, clock, EntryReader(model), dictation)
+
+    class FakeDictation(var state: LanguageModel.Status = LanguageModel.Status.READY) : Dictation {
+        var lastWords: String? = null
+        var downloads = 0
+        var listening = false
+        private var channel = Channel<Dictation.Heard>(Channel.UNLIMITED)
+        fun hear(text: String, done: Boolean = false) { channel.trySend(Dictation.Heard(text, done)) }
+        fun fail() { channel.close(IllegalStateException("Probe")) }
+        override suspend fun status() = state
+        override suspend fun download(onBytes: (Long) -> Unit) { downloads++ }
+        override fun listen() = flow {
+            channel = Channel(Channel.UNLIMITED)
+            listening = true
+            try { emitAll(channel) } finally { listening = false }
+        }
+        override suspend fun stop() {
+            lastWords?.let { hear(it, done = true) }
+            channel.close()
+        }
+    }
 
     class FakeModel : LanguageModel {
         var themes = "keins"

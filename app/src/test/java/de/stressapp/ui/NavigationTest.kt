@@ -51,7 +51,7 @@ class NavigationTest {
         val clock = AppViewModelTest.MutableClock(ZonedDateTime.of(2026, 12, 29, 14, 2, 0, 0, ZoneId.of("Europe/Berlin")))
         db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java)
             .allowMainThreadQueries().setQueryExecutor { it.run() }.setTransactionExecutor { it.run() }.build()
-        vm = AppViewModel(db.dao(), AppViewModelTest.FakeAlarms(), clock, EntryReader(AppViewModelTest.FakeModel()))
+        vm = AppViewModel(db.dao(), AppViewModelTest.FakeAlarms(), clock, EntryReader(AppViewModelTest.FakeModel()), AppViewModelTest.FakeDictation())
         vm.finishWelcome()
         compose.setContent { StressTheme(dark = false) { App(vm) } }
     }

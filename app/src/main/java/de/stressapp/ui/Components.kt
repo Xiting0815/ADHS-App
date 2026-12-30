@@ -349,8 +349,8 @@ fun TwoLinks(first: Pair<String, () -> Unit>, second: Pair<String, () -> Unit>) 
 }
 
 @Composable
-fun Words(value: String, onChange: (String) -> Unit, label: String, hint: String = "", lines: Int = 5) = OutlinedTextField(
-    value, onChange, Modifier.fillMaxWidth().semantics { if (hint.isNotEmpty()) contentDescription = label }, minLines = lines, shape = Round, textStyle = type.bodyLarge,
+fun Words(value: String, onChange: (String) -> Unit, label: String, hint: String = "", lines: Int = 5, readOnly: Boolean = false) = OutlinedTextField(
+    value, onChange, readOnly = readOnly, modifier = Modifier.fillMaxWidth().semantics { if (hint.isNotEmpty()) contentDescription = label }, minLines = lines, shape = Round, textStyle = type.bodyLarge,
     label = if (hint.isEmpty()) ({ Text(label) }) else null, placeholder = if (hint.isEmpty()) null else ({ Text(hint, style = type.bodyLarge) }),
     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
 )
