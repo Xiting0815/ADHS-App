@@ -225,7 +225,7 @@ class SurveyFlowTest {
         vm.answerNote { it.copy(sleep = Sleep.SHORT.name) }
         screen<Screen.Mood>()
         clock.plusMinutes(120)
-        vm.enterStress(2)
+        vm.askStress(); vm.enterStress(2)
         vm.answers(0, 0, 0, 0, 0, 0)
         screen<Screen.Mood>()
         clock.now = clock.now.withHour(19).withMinute(30)
@@ -364,7 +364,7 @@ class SurveyFlowTest {
     @Test fun `wer sich deutlich weit weg fuehlt, bekommt die Traumreise nicht vorgeschlagen`() {
         fun suggested(distance: Int): Boolean {
             // Alle anderen ruhigen Skills sind schon oft genutzt, die Traumreise wäre als neue dran.
-            vm.enterStress(5)
+            vm.askStress(); vm.enterStress(5)
             vm.answers(2, 2, 2, 2, distance, 2)
             vm.finishReasons(known = false)
             return Journey.ID in (vm.screen.value as Screen.Suggest).skillIds

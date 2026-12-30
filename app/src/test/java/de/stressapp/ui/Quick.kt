@@ -2,6 +2,7 @@ package de.stressapp.ui
 
 /** Trägt eine Zahl ein und lässt alle Fragen danach aus. */
 fun AppViewModel.quick(stress: Int) {
+    if (screen.value is Screen.Flow && screen.value !is Screen.ChangeStress) askStress()
     enterStress(stress)
     while (true) when (val s = screen.value) {
         is Screen.Question -> answerQuestion(s.index, null)

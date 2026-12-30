@@ -54,6 +54,9 @@ class ExerciseAudio(private val context: Context, private val onInterrupted: () 
     private var queue = emptyList<String>()
     private var playing = false
 
+    /** Android hat den Ton verweigert, etwa während eines Anrufs. Der nächste Satz versucht es wieder. */
+    private var denied = false
+
     init {
         ContextCompat.registerReceiver(context, unplugged, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED)
     }
@@ -61,6 +64,7 @@ class ExerciseAudio(private val context: Context, private val onInterrupted: () 
     override fun say(files: List<String>) {
         queue = files
         next()
+        if (denied) play()
     }
 
     private fun next() {
@@ -75,16 +79,19 @@ class ExerciseAudio(private val context: Context, private val onInterrupted: () 
         if (playing) return
         // Während eines Anrufs gibt Android den Ton nicht frei. Dann läuft die Übung still weiter.
         if (manager.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            denied = true
             queue = emptyList()
             next()
             return
         }
+        denied = false
         playing = true
         music?.start()
         voice?.start()
     }
 
     override fun pause() {
+        denied = false
         if (!playing) return
         playing = false
         music?.pause()

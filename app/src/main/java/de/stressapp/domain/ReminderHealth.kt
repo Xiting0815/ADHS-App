@@ -9,6 +9,11 @@ private const val TOLERANCE_MS = 15 * 60_000L
 fun missedReminders(reminders: List<Pair<Long, Long?>>, now: Long): Int =
     reminders.count { (planned, fired) -> (fired ?: now) - planned > TOLERANCE_MS }
 
+private const val RECENT_MS = 30 * 60_000L
+
+/** Wer gerade erst etwas eingetragen hat, wird nicht gleich noch einmal gefragt, auch nicht nach „In 30 Minuten“. */
+fun justAnswered(lastEntry: Long?, now: Long): Boolean = lastEntry != null && now - lastEntry <= RECENT_MS
+
 /** Was aus einer fälligen Frage wurde. Die Namen stehen in der Datenbank. */
 enum class Delivery(val text: String) {
     SHOWN("Benachrichtigung gezeigt"),

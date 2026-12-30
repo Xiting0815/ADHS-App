@@ -9,6 +9,7 @@ import de.stressapp.data.Reminder
 import de.stressapp.data.Settings
 import de.stressapp.domain.Delivery
 import de.stressapp.domain.ReminderPlan
+import de.stressapp.domain.justAnswered
 import java.time.Duration
 import java.time.ZonedDateTime
 import kotlinx.coroutines.flow.first
@@ -25,16 +26,14 @@ class AlarmReceiver : BroadcastReceiver() {
                 // Zuerst die nächste Frage planen, damit ein Fehler danach die Kette nicht abreißt.
                 app.alarms.reschedule(plan)
                 app.db.dao().upsert(Reminder(value, now.toInstant().toEpochMilli()))
-                val last = app.db.dao().lastCheckIn()?.at ?: 0
-                val justAnswered = now.toInstant().toEpochMilli() - last < RECENT_MS
                 val outcome = when {
-                    justAnswered -> Delivery.ANSWERED
+                    answered(app, now) -> Delivery.ANSWERED
                     ask(context, plan, now) -> Notifications.askOutcome(context)
                     else -> Delivery.PAUSED
                 }
                 app.db.dao().upsert(Reminder(value, now.toInstant().toEpochMilli(), outcome.name))
             }
-            SNOOZED -> ask(context, plan, now)
+            SNOOZED -> if (!answered(app, now)) ask(context, plan, now)
             PROBE -> Notifications.probe(context)
             FOLLOW_UP -> if (app.db.dao().run(value)?.askAt != null && !ReminderPlan.isQuiet(now)) Notifications.followUp(context, value)
             SNOOZE -> {
@@ -52,6 +51,8 @@ class AlarmReceiver : BroadcastReceiver() {
             SKIP -> Notifications.cancelAsk(context)
         }
     }
+
+    private suspend fun answered(app: StressApp, now: ZonedDateTime) = justAnswered(app.db.dao().lastCheckIn()?.at, now.toInstant().toEpochMilli())
 
     private fun mayAsk(plan: ReminderPlan, now: ZonedDateTime) = !ReminderPlan.isQuiet(now) && plan.pausedOn != now.toLocalDate()
 
@@ -73,7 +74,6 @@ class AlarmReceiver : BroadcastReceiver() {
         const val REVIEW = "de.stressapp.REVIEW"
         const val PROBE = "de.stressapp.PROBE"
         private const val VALUE = "value"
-        private const val RECENT_MS = 30 * 60_000L
 
         /** Gleiche Aktion = gleicher Wecker: ein neuer ersetzt den alten. */
         fun pending(context: Context, action: String, value: Long = 0): PendingIntent = PendingIntent.getBroadcast(

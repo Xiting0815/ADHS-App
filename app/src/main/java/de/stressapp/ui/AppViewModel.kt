@@ -323,7 +323,28 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
         viewModelScope.launch { action() }
     }
 
-    private fun leaveFlow() = stack.update { s ->
+    /** Der Hinweis auf Hilfe und der Ablauf, den er unterbrochen hat. */
+    private var interrupted: Pair<Screen.Flow, Screen.Flow>? = null
+
+    /**
+     * Zeigt den Hinweis auf Hilfe. Läuft gerade eine Übung, kommt er direkt danach, damit er nie verloren geht.
+     * Nach dem Schließen geht es dort weiter, wo er unterbrochen hat.
+     */
+    private suspend fun showHint(on: Screen.Flow, reading: Reading) {
+        val current = screen.first { it !is Screen.Player }
+        _reading.value = reading
+        if (current == on) return
+        interrupted = (current as? Screen.Flow)?.takeIf { it !is Screen.Understood && it !is Screen.AnalysisSaved }?.let { on to it }
+        show(on)
+    }
+
+    private fun leaveFlow() {
+        val back = interrupted?.takeIf { it.first == screen.value }?.second
+        interrupted = null
+        if (back != null) show(back) else dropFlow()
+    }
+
+    private fun dropFlow() = stack.update { s ->
         val rest = if (s.last() is Screen.Flow) s.dropLastWhile { it is Screen.Flow } else s.dropLast(1)
         rest.ifEmpty { listOf(Screen.Home) }
     }
@@ -362,6 +383,8 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
 
     /** Neuer Eintrag, oder die Korrektur des letzten, wenn „Zahl ändern“ offen ist. */
     fun enterStress(stress: Int) = act {
+        // Ein zweiter Tipp auf den ausblendenden Bildschirm legt keinen zweiten Eintrag an.
+        screen.value.let { if (it !is Screen.Tab && it != Screen.EnterStress && it !is Screen.ChangeStress) return@act }
         val old = (screen.value as? Screen.ChangeStress)?.let { dao.checkIn(it.checkInId) }
         val settings = settings()
         val high = Band.of(stress) == Band.HIGH
@@ -534,14 +557,17 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
 
     /** @param first kommt vor der eigenen Kette dran */
     private suspend fun startChain(checkInId: Long?, stress: Int?, own: Int? = null, first: String? = null) {
-        val last = dao.lastCheckIn()?.takeIf { clock.millis() - it.at <= FRESH_MS }
+        val since = clock.millis() - FRESH_MS
+        val last = dao.lastCheckIn()?.takeIf { it.at >= since }
+        // Die Zahl nach einem Skill ist neuer als die der Abfrage davor.
+        val measured = dao.runs().first().filter { it.after != null && (it.finishedAt ?: 0) >= maxOf(since, last?.at ?: 0) }.maxByOrNull { it.finishedAt!! }?.after
         val thing = pick(dao.boxItems().first().mapNotNull { it.packed() }, outcomes(), Band.HIGH)?.id
         // Ohne passenden Gegenstand entfällt der Schritt.
         val chain = (listOfNotNull(first) + settings().chain.mapNotNull { if (it == BoxCatalog.CHAIN_ID) thing else it }).distinct()
             .ifEmpty { SkillCatalog.defaultChain }
         session = ChainSession(
-            checkInId ?: last?.id, chain, emptyList(), stress ?: last?.value ?: Band.HIGH.range.first,
-            before = own ?: last?.stress ?: Band.HIGH.range.first, manual = stress == null,
+            checkInId ?: last?.id, chain, emptyList(), stress ?: measured ?: last?.value ?: Band.HIGH.range.first,
+            before = own ?: measured ?: last?.stress ?: Band.HIGH.range.first, manual = stress == null,
         )
         showNextInChain()
     }
@@ -793,10 +819,11 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
             val r = reader.read(text.joinToString(" "))
             // Bei Anzeichen einer Krise fragt die App nicht nach Themen, sie bleiben beim Eintrag offen.
             dao.suggest(id, r.themes.map { it.label })
-            if (r.crisis) dao.update(entry.copy(id = id, hintShown = true))
-            _reading.value = r
-            // Der Eintrag wurde schon geschlossen: Dann kommt der Hinweis auf Hilfe trotzdem.
-            if (r.crisis && screen.value !is Screen.Player && screen.value != Screen.Understood(id)) show(Screen.Understood(id))
+            if (r.crisis) {
+                // Auch wenn der Eintrag schon geschlossen oder gelöscht ist.
+                showHint(Screen.Understood(id), r)
+                dao.update(entry.copy(id = id, hintShown = true))
+            } else if (screen.value == Screen.Understood(id)) _reading.value = r
         }
     }
 
@@ -860,8 +887,7 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
         show(Screen.AnalysisSaved(prevention))
         viewModelScope.launch {
             val crisis = reader.crisis(text.joinToString(". "))
-            _reading.value = Reading(emptySet(), crisis, byModel = true)
-            if (crisis && screen.value !is Screen.Player && screen.value !is Screen.AnalysisSaved) show(Screen.AnalysisSaved(prevention))
+            if (crisis) showHint(Screen.AnalysisSaved(prevention), Reading(emptySet(), crisis = true, byModel = true))
         }
     }
 

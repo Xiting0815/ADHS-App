@@ -172,8 +172,9 @@ interface AppDao {
     @Upsert suspend fun upsert(theme: EntryTheme)
     @Query("DELETE FROM EntryTheme WHERE entryId = :entryId AND confirmed IS NULL") suspend fun dropOpenThemes(entryId: Long)
 
-    /** Neue Vorschläge ersetzen offene alte. Beantwortete Themen bleiben, wie sie sind. */
+    /** Neue Vorschläge ersetzen offene alte. Beantwortete Themen bleiben, wie sie sind. Ist der Eintrag schon gelöscht, passiert nichts. */
     @Transaction suspend fun suggest(entryId: Long, labels: List<String>) {
+        if (diary(entryId) == null) return
         dropOpenThemes(entryId)
         addThemes(labels.map { EntryTheme(entryId, it) })
     }

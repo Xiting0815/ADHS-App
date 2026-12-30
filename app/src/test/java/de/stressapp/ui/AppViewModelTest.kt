@@ -526,6 +526,79 @@ class AppViewModelTest {
         assertEquals(0, vm.state.value.weeksBack)
     }
 
+    // --- Aus dem Code-Review ---
+
+    @Test fun `die Kette noch einmal vergleicht mit der zuletzt gemessenen Zahl`() {
+        vm.quick(9)
+        while (vm.screen.value is Screen.Chain) {
+            startWithoutCaution(); clock.plusMinutes(2); vm.finishPlayer(true); vm.enterChainAfter(7); vm.nextChainSkill()
+        }
+        assertTrue(screen<Screen.Closing>().chainDone)
+        vm.startChainNow()
+        assertEquals(7, screen<Screen.Chain>().stress)
+        vm.goHome()
+        clock.plusMinutes(1)
+        vm.quick(8)
+        vm.goHome()
+        vm.startChainNow()
+        assertEquals("Ein neuer Eintrag zählt wieder mehr", 8, screen<Screen.Chain>().stress)
+    }
+
+    @Test fun `ein Eintrag laesst sich loeschen, waehrend die App ihn liest, der Hinweis kommt trotzdem`() {
+        readingCrisis("Streit")
+        val id = entries().single().entry.id
+        vm.open(Screen.EntryView(id))
+        vm.deleteEntry(id)
+        model.gate!!.complete(Unit)
+        screen<Screen.Understood>()
+        assertTrue(vm.reading.value!!.crisis)
+        assertEquals(0, entries().size)
+    }
+
+    @Test fun `der Hinweis wartet eine Uebung ab und gilt erst dann als gezeigt`() {
+        readingCrisis()
+        vm.startPractice("muskeln")
+        model.gate!!.complete(Unit)
+        screen<Screen.Player>()
+        assertFalse(entries().single().entry.hintShown)
+        vm.finishPlayer(true)
+        screen<Screen.Understood>()
+        assertTrue(vm.reading.value!!.crisis)
+        assertTrue(entries().single().entry.hintShown)
+        vm.close()
+        screen<Screen.Practiced>()
+        vm.close()
+        screen<Screen.Diary>()
+    }
+
+    @Test fun `nach dem Hinweis geht die Skillskette weiter`() {
+        readingCrisis()
+        vm.quick(9)
+        startWithoutCaution()
+        model.gate!!.complete(Unit)
+        vm.finishPlayer(true)
+        screen<Screen.Understood>()
+        vm.close()
+        screen<Screen.AfterChain>()
+        vm.enterChainAfter(6)
+        assertEquals(6, runs().single().after)
+    }
+
+    @Test fun `ein Doppeltipp auf die Zahl legt nur einen Eintrag an`() {
+        vm.enterStress(5)
+        vm.enterStress(5)
+        assertEquals(1, checkIns().size)
+    }
+
+    /** Ein Eintrag mit Anzeichen ist gespeichert und geschlossen, die App liest noch. */
+    private fun readingCrisis(themes: String = "keins") {
+        model.themes = themes
+        model.crisis = "Ja"
+        model.gate = CompletableDeferred()
+        write("Beispiel")
+        vm.close()
+    }
+
     private fun newModel() = AppViewModel(db.dao(), alarms, clock, EntryReader(model))
 
     class FakeModel : LanguageModel {
