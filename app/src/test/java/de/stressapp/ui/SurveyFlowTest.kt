@@ -373,4 +373,65 @@ class SurveyFlowTest {
         assertTrue(suggested(distance = 1))
         assertFalse(suggested(distance = 2))
     }
+
+    // --- Benachrichtigung ---
+
+    @Test fun `ein Tipp auf die Meldung fuehrt auch von einer Unterseite zur Frage, danach geht es dort weiter`() {
+        vm.open(Screen.Options)
+        vm.open(Screen.Punctual)
+        vm.openQuestion()
+        assertEquals(Screen.EnterStress, vm.screen.value)
+        vm.close()
+        assertEquals(Screen.Punctual, vm.screen.value)
+    }
+
+    @Test fun `ein Tipp auf die Meldung verliert keinen angefangenen Text`() {
+        vm.write()
+        vm.editDraft(0, "Angefangen")
+        vm.openQuestion()
+        assertEquals(Screen.EnterStress, vm.screen.value)
+        assertEquals("Angefangen", vm.draft[0])
+        assertEquals("Gemerkt. Du kannst später weiterschreiben.", vm.message.value?.text)
+    }
+
+    @Test fun `wer die App selbst oeffnet, kommt zur wartenden Frage`() {
+        for (start in listOf(Screen.Home, Screen.Week)) {
+            vm.selectTab(start)
+            vm.offerQuestion(clock.millis())
+            assertEquals(Screen.EnterStress, vm.screen.value)
+        }
+        vm.goHome()
+        vm.open(Screen.Punctual)
+        vm.offerQuestion(clock.millis())
+        assertEquals(Screen.EnterStress, vm.screen.value)
+    }
+
+    @Test fun `ist die Frage schon beantwortet, bleibt die Seite stehen`() {
+        val asked = clock.millis()
+        clock.now = clock.now.plusMinutes(1)
+        vm.enterStress(2)
+        vm.goHome()
+        vm.offerQuestion(asked)
+        assertEquals(Screen.Home, vm.screen.value)
+    }
+
+    @Test fun `beim Oeffnen unterbricht die Frage nichts Angefangenes`() {
+        for (open in listOf<() -> Unit>({ vm.write() }, { vm.openEvening() }, { vm.open(Screen.OwnThing) }, { vm.open(Screen.ChainEdit) })) {
+            vm.goHome()
+            vm.messageShown()
+            open()
+            val before = vm.screen.value
+            vm.offerQuestion(clock.millis())
+            assertEquals(before, vm.screen.value)
+            assertEquals("Auf „Heute“ wartet noch eine Frage.", vm.message.value?.text)
+        }
+    }
+
+    @Test fun `eine laufende Uebung bleibt ungestoert`() {
+        journey(short = true)
+        vm.messageShown()
+        vm.offerQuestion(clock.millis())
+        screen<Screen.Player>()
+        assertNull(vm.message.value)
+    }
 }

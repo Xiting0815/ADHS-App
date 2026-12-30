@@ -87,6 +87,29 @@ class SmokeTest {
         tap("Test starten")
         compose.waitUntilAtLeastOneExists(hasText("Test nicht möglich"), WAIT)
 
+        // Auf dieser Unterseite kommt eine Frage: Der Tipp auf die Meldung führt hin, Schließen wieder zurück.
+        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        fun ask() {
+            Notifications.ask(context, 60_000, canSnooze = true)
+            assertTrue("Keine Benachrichtigung", waitFor { manager.activeNotifications.isNotEmpty() })
+        }
+        fun questionOpens() {
+            compose.waitUntilAtLeastOneExists(hasText("Wie hoch ist dein Stress jetzt?"), WAIT)
+            assertTrue("Die Meldung bleibt stehen", waitFor { manager.activeNotifications.isEmpty() })
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription("Schließen").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Test nicht möglich"), WAIT)
+        }
+        ask()
+        manager.activeNotifications.single().notification.contentIntent.send()
+        questionOpens()
+        // Dasselbe, wenn man die App verlässt und selbst wieder öffnet.
+        shell("input keyevent KEYCODE_HOME")
+        ask()
+        shell("am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n ${context.packageName}/.MainActivity")
+        questionOpens()
+
         // Eine Übung mit Ton läuft von selbst in den zweiten Schritt.
         compose.onNodeWithContentDescription("Zurück").performClick()
         compose.waitUntilAtLeastOneExists(hasText("Skillskette und Person"), WAIT)

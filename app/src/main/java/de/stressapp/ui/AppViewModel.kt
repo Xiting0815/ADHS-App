@@ -337,6 +337,29 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
 
     fun askStress() = show(Screen.EnterStress)
 
+    /** Die Benachrichtigung wurde angetippt. Von überall geht es zur Frage, Angefangenes bleibt gemerkt. */
+    fun openQuestion() {
+        if (screen.value is Screen.Write && draft.any(String::isNotBlank)) say("Gemerkt. Du kannst später weiterschreiben.")
+        askStress()
+    }
+
+    /**
+     * Die App wurde ohne Tipp auf die Benachrichtigung geöffnet, während sie noch wartete.
+     * @param askedAt seit wann die Frage in der Leiste stand
+     */
+    fun offerQuestion(askedAt: Long) {
+        viewModelScope.launch {
+            screen.first { it != Screen.Loading }
+            if ((dao.lastCheckIn()?.at ?: 0) >= askedAt) return@launch
+            when (screen.value) {
+                Screen.Loading, Screen.Welcome, Screen.EnterStress, is Screen.Player -> Unit
+                // Hier ginge ein halb getippter Name verloren.
+                is Screen.Flow, Screen.OwnThing, Screen.ChainEdit -> say("Auf „Heute“ wartet noch eine Frage.")
+                is Screen.Tab, is Screen.Detail -> askStress()
+            }
+        }
+    }
+
     /** Neuer Eintrag, oder die Korrektur des letzten, wenn „Zahl ändern“ offen ist. */
     fun enterStress(stress: Int) = act {
         val old = (screen.value as? Screen.ChangeStress)?.let { dao.checkIn(it.checkInId) }

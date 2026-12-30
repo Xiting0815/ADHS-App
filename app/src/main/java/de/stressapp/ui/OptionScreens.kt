@@ -51,6 +51,7 @@ import de.stressapp.llm.TestState
 import de.stressapp.llm.WordList
 import de.stressapp.llm.label
 import de.stressapp.llm.report
+import de.stressapp.domain.Delivery
 import de.stressapp.reminder.Notifications
 
 /** Liest den Stand der Berechtigungen neu, sobald man aus den Systemeinstellungen zurückkommt. */
@@ -129,6 +130,9 @@ fun PunctualScreen(state: UiState, vm: AppViewModel) = DetailFrame("Einstellunge
         SubHeading("Fragen von heute")
         if (state.remindersToday.isEmpty()) Body("Heute war noch keine Frage fällig.")
         state.remindersToday.forEach { (hour, text) -> Body("$hour Uhr: $text") }
+        if (state.remindersToday.any { (_, text) -> text.endsWith(Delivery.DND.text) }) {
+            Body("Dann bleibt das Handy still, auch im Schlafmodus. Soll die App trotzdem klingeln, erlaube sie in den Handy-Einstellungen bei „Nicht stören“ als Ausnahme.", muted = true)
+        }
     }
     InfoCard {
         SubHeading("Probe")

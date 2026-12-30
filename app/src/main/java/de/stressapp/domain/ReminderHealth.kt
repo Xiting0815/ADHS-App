@@ -12,7 +12,7 @@ fun missedReminders(reminders: List<Pair<Long, Long?>>, now: Long): Int =
 /** Was aus einer fälligen Frage wurde. Die Namen stehen in der Datenbank. */
 enum class Delivery(val text: String) {
     SHOWN("Benachrichtigung gezeigt"),
-    DND("gezeigt, aber „Bitte nicht stören“ war an"),
+    DND("gezeigt, aber „Nicht stören“ war an"),
     SILENT("gezeigt, aber lautlos"),
     ANSWERED("nicht gezeigt, du hattest gerade erst etwas eingetragen"),
     PAUSED("nicht gezeigt, für heute war Pause"),

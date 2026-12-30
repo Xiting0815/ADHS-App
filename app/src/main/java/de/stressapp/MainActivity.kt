@@ -37,15 +37,20 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         vm.refresh()
+        val askedAt = Notifications.askedAt(this)
         Notifications.cancelQuestions(this)
+        askedAt?.let(vm::offerQuestion)
     }
 
     private fun handle(intent: Intent) {
+        // Aus der Liste der letzten Apps kommt der alte Tipp noch einmal, er ist längst erledigt.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         // Eine laufende Übung wird nicht unterbrochen.
         if (vm.screen.value is Screen.Player) return
         val run = intent.getLongExtra(Notifications.EXTRA_RUN, 0)
         when {
             run != 0L -> vm.openAfter(run)
+            intent.hasExtra(Notifications.EXTRA_ASK) -> vm.openQuestion()
             intent.hasExtra(Notifications.EXTRA_EVENING) -> vm.openEvening()
             intent.hasExtra(Notifications.EXTRA_WEEK) -> vm.openWeek()
         }
