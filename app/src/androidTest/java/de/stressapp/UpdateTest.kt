@@ -21,6 +21,7 @@ class UpdateTest {
 
     @Test fun verschluesselteEintraegeAusVersion1Bleiben() = update(1)
     @Test fun verschluesselteEintraegeAusVersion2Bleiben() = update(2)
+    @Test fun verschluesselteEintraegeAusVersion3Bleiben() = update(3)
 
     private fun update(from: Int) {
         context.deleteDatabase(FILE)
@@ -33,7 +34,7 @@ class UpdateTest {
             for (i in 0 until tables.length()) tables.getJSONObject(i).let { old.execSQL(it.getString("createSql").replace("\${TABLE_NAME}", it.getString("tableName"))) }
             val setup = schema.getJSONArray("setupQueries")
             for (i in 0 until setup.length()) old.execSQL(setup.getString(i))
-            old.execSQL("INSERT INTO CheckIn VALUES (1, 1000, 8, 1, 'Streit,Zeitdruck', 1)")
+            old.execSQL("INSERT INTO CheckIn (id, at, stress, mood, triggers, suggested) VALUES (1, 1000, 8, 1, 'Streit,Zeitdruck', 1)")
             old.version = from
         }
 

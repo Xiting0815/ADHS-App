@@ -60,7 +60,12 @@ data class SkillRun(
 )
 
 @Entity
-data class Reminder(@PrimaryKey val plannedAt: Long, val firedAt: Long? = null)
+data class Reminder(
+    @PrimaryKey val plannedAt: Long,
+    val firedAt: Long? = null,
+    /** Name aus [de.stressapp.domain.Delivery] */
+    val outcome: String? = null,
+)
 
 /** Freier Tagebucheintrag. Kein Feld ist Pflicht. */
 @Entity
@@ -207,8 +212,8 @@ interface AppDao {
         DiaryEntry::class, EntryTheme::class, EveningCard::class, ChainAnalysis::class,
         DayNote::class, BoxItem::class,
     ],
-    version = 3,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
+    version = 4,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): AppDao

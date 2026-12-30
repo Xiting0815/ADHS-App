@@ -1,5 +1,7 @@
 package de.stressapp.ui
 
+import de.stressapp.data.Reminder
+import de.stressapp.domain.Delivery
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
@@ -154,6 +156,10 @@ class ScreensTest(private val name: String, private val mode: Mode, private val 
         listOf(8 to 3, 10 to 4, 12 to 8).forEach { (hour, stress) -> dao.insert(CheckIn(at = ms(0, hour), stress = stress)) }
         repeat(3) { dao.insert(SkillRun(skillId = "muskeln", checkInId = 1, startedAt = ms(1, 12), finishedAt = ms(1, 13), before = 6, after = 4 - it % 2, completed = true)) }
         repeat(4) { dao.insert(SkillRun(skillId = "kaltes-wasser", checkInId = 1, startedAt = ms(0, 8), finishedAt = ms(0, 9), before = 8, after = 6, completed = true, chain = true)) }
+        dao.upsert(Reminder(ms(0, 8), ms(0, 8), Delivery.SHOWN.name))
+        dao.upsert(Reminder(ms(0, 10), ms(0, 10), Delivery.DND.name))
+        dao.upsert(Reminder(ms(0, 12), ms(0, 12), Delivery.ANSWERED.name))
+        dao.upsert(Reminder(ms(0, 14), ms(0, 14), Delivery.SHOWN.name))
         val first = dao.insert(DiaryEntry(at = ms(2, 17), happened = "Mein Freund hat kurzfristig abgesagt und ich saß allein da.", thought = "Dachte, ich bin egal. War traurig und wütend.", helped = "Spazieren gehen."))
         dao.answer(first, "Ablehnung", true)
         dao.insert(DiaryEntry(at = ms(1, 21), happened = "Ruhiger Abend mit einem Buch."))

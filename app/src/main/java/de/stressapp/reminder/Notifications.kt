@@ -12,6 +12,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import de.stressapp.MainActivity
 import de.stressapp.R
+import de.stressapp.domain.Delivery
+import kotlinx.coroutines.delay
 
 /** Auf dem Sperrbildschirm steht nur neutraler Text, nie Stress, Stimmung oder ein Skill. */
 object Notifications {
@@ -48,6 +50,26 @@ object Notifications {
         builder.addAction(0, "Überspringen", AlarmReceiver.pending(context, AlarmReceiver.SKIP))
         post(context, ID_ASK, builder.build())
     }
+
+    /** Fragt das Handy, ob die Frage wirklich in der Benachrichtigungsleiste steht. */
+    suspend fun askOutcome(context: Context): Delivery {
+        val manager = manager(context)
+        repeat(10) {
+            if (manager.activeNotifications.any { it.id == ID_ASK }) return when {
+                manager.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL -> Delivery.DND
+                manager.getNotificationChannel(CHANNEL_ASK).importance < NotificationManager.IMPORTANCE_DEFAULT -> Delivery.SILENT
+                else -> Delivery.SHOWN
+            }
+            delay(200)
+        }
+        return Delivery.BLOCKED
+    }
+
+    /** Nimmt denselben Weg wie eine echte Frage. */
+    fun probe(context: Context) = post(
+        context, ID_ASK,
+        base(context, CHANNEL_ASK, open(context, 0)).setContentTitle("Probe angekommen").setContentText("So meldet sich die App bei dir.").setTimeoutAfter(HOUR_MS).build(),
+    )
 
     fun followUp(context: Context, runId: Long) =
         post(context, ID_FOLLOW_UP, base(context, CHANNEL_FOLLOW_UP, open(context, 1) { putExtra(EXTRA_RUN, runId) }).setTimeoutAfter(3 * HOUR_MS).build())

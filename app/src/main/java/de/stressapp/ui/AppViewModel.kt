@@ -54,7 +54,10 @@ import de.stressapp.domain.WeekReview
 import de.stressapp.domain.dayBars
 import de.stressapp.domain.isThing
 import de.stressapp.domain.levelGap
+import de.stressapp.domain.Delivery
+import de.stressapp.domain.ReminderLog
 import de.stressapp.domain.missedReminders
+import de.stressapp.domain.todaysReminders
 import de.stressapp.domain.nextInChain
 import de.stressapp.domain.pick
 import de.stressapp.domain.suggest
@@ -89,6 +92,7 @@ interface Alarms {
     suspend fun reschedule(plan: ReminderPlan)
     fun followUp(runId: Long, at: ZonedDateTime)
     fun cancelFollowUp(runId: Long)
+    fun probe(at: ZonedDateTime)
 }
 
 data class UiState(
@@ -102,6 +106,8 @@ data class UiState(
     val practiced: Set<String> = emptySet(),
     val openQuestion: SkillRun? = null,
     val missedReminders: Int = 0,
+    /** Stunde und was aus der Frage wurde */
+    val remindersToday: List<Pair<Int, String>> = emptyList(),
     val diary: List<DiaryItem> = emptyList(),
     val eveningDone: Boolean = false,
     /** Eintrag, zu dem die App eine Verhaltensanalyse anbietet */
@@ -213,6 +219,7 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
             practiced = done.map { it.skillId }.toSet(),
             openQuestion = runs.lastOrNull { it.askAt != null && nowMs - (it.finishedAt ?: 0) <= QUESTION_OPEN_MS },
             missedReminders = missedReminders(reminders.map { it.plannedAt to it.firedAt }, nowMs),
+            remindersToday = todaysReminders(settings.plan.hours, reminders.map { r -> ReminderLog(local(r.plannedAt), r.firedAt?.let(::local), r.outcome?.let(Delivery::valueOf)) }, t),
             diary = diaryItems(written.entries, written.themes, written.analyses, written.evenings, checkIns, t.zone),
             eveningDone = written.evenings.any { it.day == today.toEpochDay() },
             peak = analysisDue(checkIns + calmAfter, written.analyses, nowMs),
@@ -855,6 +862,11 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
     fun setPerson(person: String) = edit { it.copy(person = person.trim()) }
     fun setSound(on: Boolean) = edit { it.copy(sound = on) }
     fun setInterval(hours: Int) = editPlan { it.copy(intervalHours = hours) }
+    fun probeReminder() {
+        alarms.probe(ZonedDateTime.now(clock).plusMinutes(1))
+        say("Sperr jetzt das Handy. In einer Minute kommt eine Probe.")
+    }
+
     fun setPausedToday(paused: Boolean) = editPlan { it.copy(pausedOn = if (paused) ZonedDateTime.now(clock).toLocalDate() else null) }
 
     fun toggleInChain(skillId: String) = edit { s ->

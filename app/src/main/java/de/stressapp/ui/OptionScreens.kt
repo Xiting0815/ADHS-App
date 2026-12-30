@@ -121,10 +121,20 @@ fun ReminderWarning(state: UiState, vm: AppViewModel) {
 fun PunctualScreen(state: UiState, vm: AppViewModel) = DetailFrame("Einstellungen", vm::back) {
     Heading("Kommen die Fragen pünktlich?")
     Body(
-        when (state.missedReminders) { 0 -> "Seit gestern kam keine Frage zu spät."; 1 -> "Seit gestern kam eine Frage nicht pünktlich."; else -> "Seit gestern kamen ${state.missedReminders} Fragen nicht pünktlich." } +
-            " Zwei Freigaben sorgen dafür, dass dein Handy die App nicht schlafen legt.",
+        when (state.missedReminders) { 0 -> ""; 1 -> "Seit gestern kam eine Frage nicht pünktlich. "; else -> "Seit gestern kamen ${state.missedReminders} Fragen nicht pünktlich. " } +
+            "Hier siehst du, was aus jeder Frage wurde, und kannst es gleich ausprobieren.",
         large = true,
     )
+    InfoCard {
+        SubHeading("Fragen von heute")
+        if (state.remindersToday.isEmpty()) Body("Heute war noch keine Frage fällig.")
+        state.remindersToday.forEach { (hour, text) -> Body("$hour Uhr: $text") }
+    }
+    InfoCard {
+        SubHeading("Probe")
+        Body("Tipp auf den Knopf und sperr das Handy. Nach einer Minute muss es sich melden. Schau dann zuerst in die Benachrichtigungen, denn beim Öffnen der App verschwinden sie.")
+        LineButton("Probe in einer Minute", vm::probeReminder)
+    }
     Permissions()
 }
 

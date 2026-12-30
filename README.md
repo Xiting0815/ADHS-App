@@ -42,6 +42,10 @@ Schrift: Figtree, SIL Open Font License 1.1 (`FIGTREE-LIZENZ.txt`).
 - Eigene Zahl und Level stehen getrennt in `CheckIn`. Ob eine Übung geholfen hat, misst die App nur an der eigenen Zahl, alles andere nutzt `CheckIn.value`.
 - Fragen und Rechenweg sind selbst erdacht, nicht wissenschaftlich geprüft und keine Diagnose. Wortlaut aus ASRS, BSL-23 oder DSS-4 gehört nicht in dieses Repository.
 
+## Erinnerungen
+
+`AndroidAlarms` stellt von jeder Art nur die nächste Erinnerung. Was aus jeder Frage wurde, steht unter Einstellungen, „Kommen die Fragen pünktlich?“, dort gibt es auch eine Probe. `.github/wecker.sh` prüft auf dem Emulator den ganzen Weg: gesperrtes Handy im Tiefschlaf, App nicht im Speicher, auch nach einem Update.
+
 ## Einträge und Updates
 
 Jede Änderung an den Tabellen in `data/Db.kt` braucht eine neue Version samt Migration. `MigrationTest` und auf dem Emulator `UpdateTest` bauen die Datenbanken früherer Versionen nach und prüfen, dass nach dem Update jeder Eintrag noch da ist. Die Dateien unter `app/schemas` gehören deshalb ins Repository.

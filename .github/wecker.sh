@@ -10,20 +10,24 @@ fail() {
   exit 1
 }
 
-# Aufruf: klingelt <Uhrzeit HHMM.SS kurz vor der Frage>
+# Nur, was jetzt in der Leiste steht. „dumpsys notification“ enthält auch den Verlauf.
+steht_da() { adb shell cmd notification list | tr -d '\r' | grep "|$APP|1|" > /dev/null; }
+
+# Aufruf: klingelt <Uhrzeit HHMM.SS kurz vor der Frage> <Stunde der Frage>
 klingelt() {
-  adb shell cmd notification cancel_all > /dev/null 2>&1 || true
   adb shell date "$TAG$1" ; sleep 8
   adb shell input keyevent KEYCODE_HOME ; sleep 2
   adb shell input keyevent KEYCODE_SLEEP ; sleep 2
   adb shell am kill $APP ; sleep 1
   [ -z "$(adb shell pidof $APP || true)" ] || fail "Die App läuft noch, der Test wäre nichts wert"
-  adb shell dumpsys alarm | grep -q "$APP.ASK" || fail "Es steht kein Wecker"
+  adb shell dumpsys alarm | grep "$APP.ASK" > /dev/null || fail "Es steht kein Wecker"
   adb shell dumpsys battery unplug
   adb shell dumpsys deviceidle force-idle
+  steht_da && fail "Die Frage steht schon vor der Zeit da"
   for _ in $(seq 1 40); do
-    if adb shell dumpsys notification | grep -q "NotificationRecord.*pkg=$APP"; then
+    if steht_da; then
       echo "Gekommen: $(adb shell date)"
+      [ "$(adb shell date +%H | tr -d '\r')" = "$2" ] || fail "Zur falschen Zeit"
       adb shell dumpsys deviceidle unforce > /dev/null
       return
     fi
@@ -42,7 +46,7 @@ adb shell am start -W -n $APP/.MainActivity ; sleep 5
 adb shell locksettings set-pin 1111
 TAG=$(adb shell 'date -d "@$(($(date +%s) + 86400))" +%m%d' | tr -d '\r')
 
-klingelt 0759.00
+klingelt 0759.00 08
 echo "Und nach einem Update der App:"
 adb install -r app/build/outputs/apk/debug/app-debug.apk ; sleep 5
-klingelt 0959.00
+klingelt 0959.00 10

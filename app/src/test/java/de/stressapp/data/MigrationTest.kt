@@ -65,6 +65,22 @@ class MigrationTest {
         db.close()
     }
 
+    @Test fun `Antworten und Erinnerungen aus Version 1 punkt 2 bleiben beim Update erhalten`() = runBlocking {
+        create(3, "alt3.db") {
+            execSQL("INSERT INTO CheckIn VALUES (1, 1000, 4, 1, 'Streit', 1, 6, 0, '3,2,1,0,2,-', 2, 41000)")
+            execSQL("INSERT INTO Reminder VALUES (900, 950), (2000, NULL)")
+            execSQL("INSERT INTO DayNote (day) VALUES (20000)")
+            execSQL("INSERT INTO Setting VALUES ('levelShift', '-1')")
+        }
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, "alt3.db").allowMainThreadQueries().build()
+        val dao = db.dao()
+        assertEquals(listOf(CheckIn(1, 1000, 4, 1, "Streit", true, 6, false, "3,2,1,0,2,-", 2, 41000)), dao.checkInsSince(0).first())
+        assertEquals(listOf(Reminder(900, 950, null), Reminder(2000, null, null)), dao.remindersSince(0).first())
+        assertEquals(1, dao.dayNotes().first().size)
+        assertEquals(-1, Settings.from(dao.settings().first()).levelShift)
+        db.close()
+    }
+
     private fun create(version: Int, name: String, fill: SQLiteDatabase.() -> Unit) {
         val schema = JSONObject(File("schemas/de.stressapp.data.AppDatabase/$version.json").readText()).getJSONObject("database")
         val file = context.getDatabasePath(name).also { it.parentFile?.mkdirs() }

@@ -7,6 +7,7 @@ import android.content.Intent
 import de.stressapp.StressApp
 import de.stressapp.data.Reminder
 import de.stressapp.data.Settings
+import de.stressapp.domain.Delivery
 import de.stressapp.domain.ReminderPlan
 import java.time.Duration
 import java.time.ZonedDateTime
@@ -26,9 +27,15 @@ class AlarmReceiver : BroadcastReceiver() {
                 app.db.dao().upsert(Reminder(value, now.toInstant().toEpochMilli()))
                 val last = app.db.dao().lastCheckIn()?.at ?: 0
                 val justAnswered = now.toInstant().toEpochMilli() - last < RECENT_MS
-                if (!justAnswered) ask(context, plan, now)
+                val outcome = when {
+                    justAnswered -> Delivery.ANSWERED
+                    ask(context, plan, now) -> Notifications.askOutcome(context)
+                    else -> Delivery.PAUSED
+                }
+                app.db.dao().upsert(Reminder(value, now.toInstant().toEpochMilli(), outcome.name))
             }
             SNOOZED -> ask(context, plan, now)
+            PROBE -> Notifications.probe(context)
             FOLLOW_UP -> if (app.db.dao().run(value)?.askAt != null && !ReminderPlan.isQuiet(now)) Notifications.followUp(context, value)
             SNOOZE -> {
                 Notifications.cancelAsk(context)
@@ -48,11 +55,12 @@ class AlarmReceiver : BroadcastReceiver() {
 
     private fun mayAsk(plan: ReminderPlan, now: ZonedDateTime) = !ReminderPlan.isQuiet(now) && plan.pausedOn != now.toLocalDate()
 
-    private fun ask(context: Context, plan: ReminderPlan, now: ZonedDateTime) {
-        if (!mayAsk(plan, now)) return
+    private fun ask(context: Context, plan: ReminderPlan, now: ZonedDateTime): Boolean {
+        if (!mayAsk(plan, now)) return false
         val evening = now.toLocalDate().atTime(20, 0).atZone(now.zone)
         val end = minOf(plan.next(now), evening)
         Notifications.ask(context, Duration.between(now, end).toMillis(), plan.snooze(now) != null)
+        return true
     }
 
     companion object {
@@ -63,6 +71,7 @@ class AlarmReceiver : BroadcastReceiver() {
         const val SKIP = "de.stressapp.SKIP"
         const val EVENING = "de.stressapp.EVENING"
         const val REVIEW = "de.stressapp.REVIEW"
+        const val PROBE = "de.stressapp.PROBE"
         private const val VALUE = "value"
         private const val RECENT_MS = 30 * 60_000L
 

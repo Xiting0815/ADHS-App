@@ -33,6 +33,8 @@ class AndroidAlarms(private val context: Context, private val dao: AppDao) : Ala
 
     fun snooze(at: ZonedDateTime) = set(at.toInstant().toEpochMilli(), AlarmReceiver.pending(context, AlarmReceiver.SNOOZED))
 
+    override fun probe(at: ZonedDateTime) = set(at.toInstant().toEpochMilli(), AlarmReceiver.pending(context, AlarmReceiver.PROBE))
+
     private fun set(atMs: Long, operation: PendingIntent) =
         manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, operation)
 }

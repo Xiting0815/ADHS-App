@@ -1,5 +1,7 @@
 package de.stressapp.ui
 
+import de.stressapp.domain.Delivery
+import de.stressapp.data.Reminder
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -299,6 +301,17 @@ class AppViewModelTest {
         assertEquals(3, alarms.rescheduled)
     }
 
+    @Test fun `die Probe klingelt nach einer Minute`() {
+        vm.probeReminder()
+        assertEquals(listOf(clock.zoned().plusMinutes(1)), alarms.probes)
+    }
+
+    @Test fun `das Protokoll zeigt, was aus den Fragen von heute wurde`() {
+        val eight = clock.zoned().toLocalDate().atTime(8, 0).atZone(clock.zone).toInstant().toEpochMilli()
+        runBlocking { db.dao().upsert(Reminder(eight, eight + 500, Delivery.DND.name)) }
+        assertEquals(8 to Delivery.DND.text, vm.state.value.remindersToday.first())
+    }
+
     // --- Startseite ---
 
     @Test fun `die Frage steht auf der Startseite, bis sie fuer diese Zeit beantwortet ist`() {
@@ -545,9 +558,11 @@ class AppViewModelTest {
         var rescheduled = 0
         val followUps = mutableListOf<Pair<Long, ZonedDateTime>>()
         val cancelled = mutableListOf<Long>()
+        val probes = mutableListOf<ZonedDateTime>()
         override suspend fun reschedule(plan: ReminderPlan) { rescheduled++ }
         override fun followUp(runId: Long, at: ZonedDateTime) { followUps += runId to at }
         override fun cancelFollowUp(runId: Long) { cancelled += runId }
+        override fun probe(at: ZonedDateTime) { probes += at }
     }
 
     class MutableClock(var now: ZonedDateTime) : Clock() {
