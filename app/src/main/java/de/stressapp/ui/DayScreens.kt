@@ -247,6 +247,19 @@ fun ChainScreen(s: Screen.Chain, state: UiState, vm: AppViewModel) {
 }
 
 @Composable
+fun ReadyScreen(s: Screen.Ready, vm: AppViewModel) {
+    val skill = SkillCatalog[s.skillId]
+    FlowFrame(skill.name, vm::close, actions = { LinkButton("Jetzt nicht", vm::close) }) {
+        Heading("Fühlst du dich gerade ganz da?")
+        Body("Wenn alles wie im Nebel oder weit weg ist, hilft dir jetzt eher etwas, das deine Sinne weckt.", large = true)
+        MainButton("Ja, ${skill.duration}", { vm.startReady(short = false) }, icon = Icons.Play)
+        skill.short?.let { short -> MainButton("Ja, kurz, ${short.duration}", { vm.startReady(short = true) }, icon = Icons.Play) }
+        LineButton("Nein, lieber „Fünf Sinne“", vm::notReady)
+        Body("Nicht beim Autofahren oder wenn du auf etwas aufpassen musst.", muted = true)
+    }
+}
+
+@Composable
 fun CautionScreen(s: Screen.Caution, vm: AppViewModel) {
     val skill = SkillCatalog[s.skillId]
     FlowFrame(skill.name, vm::close, actions = {

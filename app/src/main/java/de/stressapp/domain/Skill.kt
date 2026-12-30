@@ -16,8 +16,9 @@ enum class Kind { KAELTE, BEWEGUNG, ATEM, SINNE, KOPF }
  * @param seconds Dauer, oder null, wenn der Schritt auf „Weiter“ wartet
  * @param options Antworten zum Antippen
  * @param single nur eine Antwort ergibt Sinn
+ * @param voice eigene Aufnahme statt Titel und Text, leer für einen stillen Schritt
  */
-data class Step(val title: String, val text: String, val seconds: Int?, val options: List<String> = emptyList(), val single: Boolean = false)
+data class Step(val title: String, val text: String, val seconds: Int?, val options: List<String> = emptyList(), val single: Boolean = false, val voice: String? = null)
 
 data class Skill(
     val id: String,
@@ -35,4 +36,8 @@ data class Skill(
     val forHigh: Boolean = false,
     val calm: Boolean = false,
     val caution: String? = null,
+    /** Kürzere Fassung. Vor einer solchen Übung fragt die App, ob sie gerade passt. */
+    val short: Short? = null,
 )
+
+data class Short(val duration: String, val steps: List<Step>)

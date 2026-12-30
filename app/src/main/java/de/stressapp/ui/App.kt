@@ -164,6 +164,7 @@ private fun Overlay(screen: Screen, state: UiState, vm: AppViewModel) = when (sc
     is Screen.Suggest -> SuggestScreen(screen, state, vm)
     is Screen.Chain -> ChainScreen(screen, state, vm)
     is Screen.Caution -> CautionScreen(screen, vm)
+    is Screen.Ready -> ReadyScreen(screen, vm)
     is Screen.Player -> ExerciseTheme { PlayerScreen(screen, state.settings.sound, vm) }
     is Screen.AfterChain -> AfterChainScreen(screen, state, vm)
     is Screen.Waiting -> WaitingScreen(screen, state, vm)

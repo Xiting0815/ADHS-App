@@ -8,8 +8,10 @@ import de.stressapp.data.CheckIn
 import de.stressapp.data.SkillRun
 import de.stressapp.data.value
 import de.stressapp.domain.BoxCatalog
+import de.stressapp.domain.Journey
 import de.stressapp.domain.Place
 import de.stressapp.domain.Sense
+import de.stressapp.domain.SkillCatalog
 import de.stressapp.domain.Sleep
 import de.stressapp.domain.Strength
 import de.stressapp.domain.Vulnerable
@@ -309,5 +311,66 @@ class SurveyFlowTest {
         assertEquals(0, vm.state.value.box.size)
         assertEquals("Murmel", vm.state.value.name(id))
         assertEquals(listOf("Murmel"), vm.state.value.usedToday)
+    }
+
+    // --- Traumreise ---
+
+    private fun journey(short: Boolean) {
+        vm.startPractice(Journey.ID)
+        assertEquals(Screen.Ready(Journey.ID), vm.screen.value)
+        vm.startReady(short)
+    }
+
+    @Test fun `vor der Traumreise fragt die App jedes Mal nach und bietet zwei Laengen an`() {
+        journey(short = false)
+        val long = vm.playback.value!!.steps.size
+        vm.finishPlayer(true)
+        journey(short = true)
+        assertTrue(vm.playback.value!!.steps.size < long)
+        assertTrue(vm.screen.value is Screen.Player)
+    }
+
+    @Test fun `wer nicht ganz da ist, kommt zu Fuenf Sinne, mit demselben Eintrag`() {
+        vm.startPractice(Journey.ID)
+        vm.notReady()
+        assertEquals("fuenf-sinne", (vm.screen.value as Screen.Player).skillId)
+        assertEquals("fuenf-sinne", runs().single().skillId)
+    }
+
+    @Test fun `Aufhoeren fuehrt erst durch den Rueckweg, und die Reise zaehlt nicht als geschafft`() {
+        journey(short = false)
+        vm.tick(60_000)
+        vm.close()
+        assertEquals(Journey.HOME, vm.playback.value!!.step.title)
+        vm.tick(120_000)
+        assertNull(vm.playback.value)
+        assertFalse(runs().single().completed)
+    }
+
+    @Test fun `ein zweites Schliessen beendet sofort`() {
+        journey(short = false)
+        vm.close()
+        vm.close()
+        assertNull(vm.playback.value)
+        assertFalse(runs().single().completed)
+    }
+
+    @Test fun `bis zum Ende gehoert zaehlt sie als geschafft`() {
+        journey(short = true)
+        vm.tick(15 * 60_000)
+        assertTrue(runs().single().completed)
+    }
+
+    @Test fun `wer sich deutlich weit weg fuehlt, bekommt die Traumreise nicht vorgeschlagen`() {
+        fun suggested(distance: Int): Boolean {
+            // Alle anderen ruhigen Skills sind schon oft genutzt, die Traumreise wäre als neue dran.
+            vm.enterStress(5)
+            vm.answers(2, 2, 2, 2, distance, 2)
+            vm.finishReasons(known = false)
+            return Journey.ID in (vm.screen.value as Screen.Suggest).skillIds
+        }
+        runBlocking { (SkillCatalog.calm - Journey.ID).forEach { id -> repeat(2) { db.dao().insert(SkillRun(skillId = id, checkInId = null, startedAt = 1, finishedAt = 2, before = 5, after = 5, completed = true)) } } }
+        assertTrue(suggested(distance = 1))
+        assertFalse(suggested(distance = 2))
     }
 }

@@ -211,8 +211,24 @@ object SkillCatalog {
         ),
     )
 
+    private val journey = Skill(
+        id = Journey.ID, name = "Traumreise", module = ACHTSAMKEIT, kind = Kind.KOPF,
+        duration = "11 Minuten", minutes = 11, calm = true,
+        purpose = "Gibt deinem Kopf für ein paar Minuten einen ruhigen Ort.",
+        brief = "Die Stimme nimmt dich mit zu einem Nachmittag am See. Danach holt sie dich zurück in den Raum.",
+        howTo = listOf(
+            "Setz oder leg dich bequem hin. Die Augen dürfen offen bleiben.",
+            "Hör zu. Kommt kein Bild, macht das nichts.",
+            "Willst du aufhören, tipp auf „Aufhören“. Die Stimme begleitet dich dann noch kurz zurück.",
+            "Lass den Bildschirm an, sonst macht die Reise Pause.",
+        ),
+        fits = "Passt in ruhigen Momenten und bis Stress 6. Ab Stress 7 oder wenn du dich weit weg fühlst, helfen starke Reize besser.",
+        steps = Journey.long,
+        short = Short("9 Minuten", Journey.short),
+    )
+
     /** Reihenfolge gilt auch für die ersten ruhigen Vorschläge. */
-    val all: List<Skill> = listOf(breathe, nameFeeling, muscles, notice, senses, checkFacts, dontJudge, coldWater, move, stop)
+    val all: List<Skill> = listOf(breathe, nameFeeling, muscles, notice, senses, checkFacts, dontJudge, coldWater, move, stop, journey)
     val calm: List<String> = all.filter { it.calm }.map { it.id }
     val forHigh: List<Skill> = listOf(coldWater, move, muscles, breathe, senses, stop)
     val defaultChain: List<String> = listOf(coldWater.id, muscles.id, senses.id)

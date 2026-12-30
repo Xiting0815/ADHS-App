@@ -36,6 +36,7 @@ import de.stressapp.domain.BoxCatalog
 import de.stressapp.domain.DayBar
 import de.stressapp.domain.Kind
 import de.stressapp.domain.LevelGap
+import de.stressapp.domain.Journey
 import de.stressapp.domain.LevelPoint
 import de.stressapp.domain.Outcome
 import de.stressapp.domain.Packed
@@ -45,6 +46,7 @@ import de.stressapp.domain.Reason
 import de.stressapp.domain.ReminderPlan
 import de.stressapp.domain.Sense
 import de.stressapp.domain.SkillCatalog
+import de.stressapp.domain.Step
 import de.stressapp.domain.Strength
 import de.stressapp.domain.Survey
 import de.stressapp.domain.SurveyStats
@@ -296,6 +298,8 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
     fun close() {
         when (screen.value) {
             is Screen.Player -> {
+                // Die Traumreise endet nicht mittendrin, der Rückweg in den Raum gehört dazu.
+                _playback.value?.returnTo(Journey.HOME)?.let { _playback.value = it; return }
                 say("Übung beendet")
                 return finishPlayer(completed = false)
             }
@@ -471,7 +475,9 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
 
     private suspend fun offer(checkIn: CheckIn, fitting: List<String>, why: String?) {
         val outcomes = outcomes()
-        val skills = if (fitting.isEmpty()) suggest(SkillCatalog.calm, outcomes) else suggestFor(fitting.distinct(), SkillCatalog.calm, outcomes)
+        // Wer sich weit weg fühlt, soll nicht noch weiter weg reisen.
+        val calm = if ((survey.answer(Area.DISTANCE) ?: 0) >= NOTICEABLE) SkillCatalog.calm - Journey.ID else SkillCatalog.calm
+        val skills = if (fitting.isEmpty()) suggest(calm, outcomes) else suggestFor(fitting.distinct(), calm, outcomes)
         val thing = pick(dao.boxItems().first().mapNotNull { it.packed() }, outcomes, Band.MID)
         edits.withLock { dao.checkIn(checkIn.id)?.let { dao.update(it.copy(suggested = true)) } }
         show(Screen.Suggest(checkIn.id, checkIn.value, skills + listOfNotNull(thing?.id), checkIn.computed, why))
@@ -576,7 +582,10 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
     }
 
     private suspend fun begin(start: Start) {
-        if (SkillCatalog[start.skillId].caution != null && start.skillId !in settings().cautionsSeen) {
+        if (SkillCatalog[start.skillId].short != null) {
+            pendingStart = start
+            show(Screen.Ready(start.skillId))
+        } else if (SkillCatalog[start.skillId].caution != null && start.skillId !in settings().cautionsSeen) {
             pendingStart = start
             show(Screen.Caution(start.skillId, start.chain))
         } else {
@@ -584,11 +593,19 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
         }
     }
 
-    private suspend fun play(start: Start) {
+    fun startReady(short: Boolean) = act {
+        val start = pendingStart ?: return@act
+        val skill = SkillCatalog[start.skillId]
+        play(start, skill.short?.steps.takeIf { short } ?: skill.steps)
+    }
+
+    fun notReady() = act { begin((pendingStart ?: return@act).copy(skillId = Area.DISTANCE.skillId)) }
+
+    private suspend fun play(start: Start, steps: List<Step> = SkillCatalog[start.skillId].steps) {
         pendingStart = null
         val id = dao.insert(SkillRun(skillId = start.skillId, checkInId = start.checkInId, startedAt = clock.millis(), before = start.before, chain = start.chain))
         _answers.value = emptyMap()
-        _playback.value = Playback(SkillCatalog[start.skillId].steps)
+        _playback.value = Playback(steps)
         show(Screen.Player(id, start.skillId, start.chain))
     }
 
@@ -598,7 +615,7 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
     private fun advance(move: (Playback) -> Playback) {
         val next = move(_playback.value ?: return)
         _playback.value = next
-        if (next.finished) finishPlayer(completed = true)
+        if (next.finished) finishPlayer(completed = !next.cutShort)
     }
 
     fun answer(option: String) {
@@ -917,6 +934,8 @@ class AppViewModel(private val dao: AppDao, private val alarms: Alarms, private 
         const val MAX_CHAIN = 4
         const val DRAFT_PAGES = 3
         const val EVENING_PAGES = 5
+        /** Antwort „deutlich“ */
+        private const val NOTICEABLE = 2
         private const val DRAFT = "draft"
         private const val SEPARATOR = "\u001F"
         private const val DRAFT_DELAY_MS = 500L

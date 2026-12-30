@@ -60,6 +60,7 @@ object Icons {
         "gefuehl-benennen" to line("M4 4h8l8 8-8 8-8-8zM8.500 8.500h.01"),
         "fakten-pruefen" to line("M12 4v16M8 20h8M5 7h14M5 7l-3 6h6zM19 7l-3 6h6z"),
         "wahrnehmen" to line("M7 10a5 5 0 0 1 10 0c0 4-4 4-4 8a3 3 0 0 1-5 1.500M10 10a2 2 0 0 1 4 0"),
+        "traumreise" to line("M9 8a3 3 0 1 0 6 0a3 3 0 1 0-6 0M2 15c2.500 0 2.500 2 5 2s2.500-2 5-2 2.500 2 5 2 2.500-2 5-2M5 21c2 0 2-1 3.500-1s1.500 1 3.500 1 2-1 3.500-1 1.500 1 3.500 1"),
         "nicht-bewerten" to line("M4 5h16v11H11l-5 4v-4H4z"),
     )
 

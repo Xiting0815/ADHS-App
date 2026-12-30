@@ -47,6 +47,7 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import de.stressapp.domain.Journey
 import de.stressapp.domain.Kind
 import de.stressapp.domain.Playback
 import de.stressapp.domain.Skill
@@ -62,10 +63,14 @@ fun PlayerScreen(s: Screen.Player, soundOn: Boolean, vm: AppViewModel) {
     if (p.finished) return
     val skill = SkillCatalog[s.skillId]
     val timed = p.step.seconds != null
+    val journey = skill.short != null
+    val goingHome = p.step.title == Journey.HOME
     var paused by rememberSaveable { mutableStateOf(false) }
 
     val sound = if (soundOn) rememberSound { paused = true } else null
 
+    // Wer in der Pause aufhört, soll den Rückweg hören.
+    LaunchedEffect(p.cutShort) { if (p.cutShort) paused = false }
     DarkWindow()
     // Bildschirm aus oder andere App offen: Die Übung wartet.
     // Direkt am Ton, weil Compose im Hintergrund nichts neu zeichnet.
@@ -74,9 +79,9 @@ fun PlayerScreen(s: Screen.Player, soundOn: Boolean, vm: AppViewModel) {
         sound?.pause()
     }
     if (sound != null) {
-        LaunchedEffect(sound, p.index) { sound.say(Voice.files(skill, p.index)) }
+        LaunchedEffect(sound, p.index) { sound.say(Voice.files(skill, p.step, p.index)) }
         LaunchedEffect(sound, paused) { if (paused) sound.pause() else sound.play() }
-    } else if (timed) {
+    } else if (timed && !journey) {
         StepVibration(p.index)
     }
     val waiting = sound?.speaking == true && Voice.timerWaits(skill, p.step)
@@ -92,7 +97,10 @@ fun PlayerScreen(s: Screen.Player, soundOn: Boolean, vm: AppViewModel) {
     Frame(actions = {
         if (timed) {
             val pause: @Composable (Modifier) -> Unit = { LineButton(if (paused) "Weiter" else "Pause", { paused = !paused }, it) }
-            val done: @Composable (Modifier) -> Unit = { MainButton("Geschafft", { vm.finishPlayer(true) }, it) }
+            val done: @Composable (Modifier) -> Unit = {
+                if (journey && !goingHome) LineButton("Aufhören", vm::close, it)
+                else MainButton(if (journey) "Fertig" else "Geschafft", { vm.finishPlayer(!p.cutShort) }, it)
+            }
             if (largeFont) {
                 done(Modifier)
                 pause(Modifier)
@@ -101,7 +109,7 @@ fun PlayerScreen(s: Screen.Player, soundOn: Boolean, vm: AppViewModel) {
                 done(Modifier.weight(1f))
             }
             // Beim Atmen wären 36 Einzelschritte zum Überspringen sinnlos.
-            if (skill.kind != Kind.ATEM && p.index < p.steps.lastIndex) LinkButton("Nächster Schritt", vm::nextStep)
+            if (skill.kind != Kind.ATEM && !journey && p.index < p.steps.lastIndex) LinkButton("Nächster Schritt", vm::nextStep)
         } else {
             MainButton(if (p.index == p.steps.lastIndex) "Fertig" else "Weiter", vm::nextStep, big = true)
         }
@@ -110,14 +118,14 @@ fun PlayerScreen(s: Screen.Player, soundOn: Boolean, vm: AppViewModel) {
             IconButton(vm::close) { Icon(Icons.Close, "Übung beenden", tint = MaterialTheme.colorScheme.onBackground) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(skill.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
-                Body(if (skill.kind == Kind.ATEM) "Noch ${minutesLeft(p)}" else "Schritt ${p.index + 1} von ${p.steps.size}", muted = true)
+                Body(if (skill.kind == Kind.ATEM || journey) "Noch ${minutesLeft(p)}" else "Schritt ${p.index + 1} von ${p.steps.size}", muted = true)
             }
             IconButton({ vm.setSound(!soundOn) }) {
                 Icon(if (soundOn) Icons.Sound else Icons.Mute, if (soundOn) "Ton ausschalten" else "Ton einschalten", tint = MaterialTheme.colorScheme.onBackground)
             }
         }
         if (timed) {
-            Circle(p, skill, paused, announce = !soundOn)
+            Circle(p, skill, paused, announce = !soundOn, number = !journey)
             Body(p.step.text, Modifier.fillMaxWidth(), large = true, center = true)
         } else {
             Text(p.step.title, Modifier.stepTitle(announce = !soundOn), style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground)
@@ -149,7 +157,7 @@ private fun minutesLeft(p: Playback): String {
 }
 
 @Composable
-private fun Circle(p: Playback, skill: Skill, paused: Boolean, announce: Boolean) {
+private fun Circle(p: Playback, skill: Skill, paused: Boolean, announce: Boolean, number: Boolean) {
     // Beim Atmen wächst und schrumpft der Kreis im Takt. Animationen aus? Dann springt er nur.
     val target = if (skill.kind != Kind.ATEM || p.step.title == "Einatmen") 1f else 0.78f
     val scale by animateFloatAsState(target, tween((p.step.seconds ?: 1) * 1000, easing = LinearEasing), label = "Atem")
@@ -162,7 +170,7 @@ private fun Circle(p: Playback, skill: Skill, paused: Boolean, announce: Boolean
                 style = MaterialTheme.typography.headlineMedium, autoSize = TextAutoSize.StepBased(minFontSize = 16.sp, maxFontSize = 26.sp),
             )
             // Die laufende Zahl wird nicht vorgelesen, sonst redet TalkBack jede Sekunde.
-            Text(
+            if (number || paused) Text(
                 if (paused) "Pause" else "${p.secondsLeft}", Modifier.clearAndSetSemantics {}, color = ink, maxLines = 1,
                 style = MaterialTheme.typography.displayLarge, autoSize = TextAutoSize.StepBased(minFontSize = 24.sp, maxFontSize = if (paused) 40.sp else 72.sp),
             )

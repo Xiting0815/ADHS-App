@@ -37,6 +37,8 @@ sealed interface Screen {
     /** @param manual von Hand gestartet, dann gibt es keine eben eingetragene Zahl zum Ändern */
     data class Chain(val skillId: String, val position: Int, val total: Int, val stress: Int, val manual: Boolean = false) : Flow
     data class Caution(val skillId: String, val chain: Boolean) : Flow
+    /** Fragt vor der Traumreise, ob sie gerade passt. */
+    data class Ready(val skillId: String) : Flow
     data class Player(val runId: Long, val skillId: String, val chain: Boolean) : Flow
     data class AfterChain(val runId: Long, val skillId: String, val before: Int, val after: Int?, val nextSkillId: String?) : Flow
     data class Waiting(val runId: Long, val skillId: String) : Flow

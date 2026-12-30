@@ -41,4 +41,13 @@ class PlaybackTest {
     }
 
     private fun p(ms: Long) = Playback(steps).tick(ms)
+
+    @Test fun `vorzeitig zurueck springt nur einmal und nur nach vorn`() {
+        val p = Playback(listOf(Step("Weg", "", 10), Step("See", "", 10), Step("Zurück", "", 10)))
+        val home = p.tick(3_000).returnTo("Zurück")!!
+        assertEquals(2 to 10, home.index to home.secondsLeft)
+        assertTrue(home.cutShort)
+        assertEquals(null, home.returnTo("Zurück"))
+        assertEquals(null, p.returnTo("gibt es nicht"))
+    }
 }
