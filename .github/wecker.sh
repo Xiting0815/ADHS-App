@@ -16,6 +16,8 @@ steht_da() { adb shell cmd notification list | tr -d '\r' | grep "|$APP|1|" > /d
 # Aufruf: klingelt <Uhrzeit HHMM.SS kurz vor der Frage> <Stunde der Frage>
 klingelt() {
   adb shell date "$TAG$1" ; sleep 8
+  # Der Zeitsprung löst Wecker aus, die dabei in der Vergangenheit landen. Deren Frage wegräumen.
+  adb shell am broadcast -n $APP/.reminder.AlarmReceiver -a $APP.SKIP > /dev/null ; sleep 2
   adb shell input keyevent KEYCODE_HOME ; sleep 2
   adb shell input keyevent KEYCODE_SLEEP ; sleep 2
   adb shell am kill $APP ; sleep 1
